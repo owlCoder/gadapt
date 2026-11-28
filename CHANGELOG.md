@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `Options::gene_count_bound: GeneCountBound` with `GeneCountBound::UncappedProportional`: a proportional upper bound on the mutated gene count; default `Code` keeps the code rule.
 - `Options::columnar_selection_random: bool` (default `false`): in `Mixed` resolutions of the columnar components, replaces only the guided `ColumnarDiversity` outcome with `Random` while preserving the two-phase structure and every RNG draw.
 
-#### Upstream sync 2026-11-25 (`max_evaluations` / `ExitCriterion::Evaluations`)
+#### Budget semantics of the original Python library, ported 2026-11-25 (`max_evaluations` / `ExitCriterion::Evaluations`)
 
 - `ExitCriterion::Evaluations` (upstream `exit_check="evaluations"`): exit only on budget, timeout, exit callback, or a finite generation limit; requires `max_evaluations > 0`, otherwise `GAError::Configuration` before the first objective call.
 - `RunResult::number_of_evaluations` and `RunResult::number_of_evaluations_per_generation` (cumulative per generation, aligned with the cost history).
