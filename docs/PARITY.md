@@ -131,7 +131,7 @@ and is not part of this repository; pass `--reference-remote` with a repository 
 contains it. CI runs the Rust test suites only.
 
 ```sh
-python scripts/verify_python_parity.py --fetch-reference --reference-remote <remote-with-reference> \
+python parity/verify_python_parity.py --fetch-reference --reference-remote <remote-with-reference> \
   --report parity-report.json
 ```
 

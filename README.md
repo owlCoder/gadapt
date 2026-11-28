@@ -155,7 +155,7 @@ See [docs/GUIDE.md](docs/GUIDE.md) for practical guidance: when to use a plain `
 The native port is checked against a frozen Python reference, commit `f3126d47d405068ef8dd6a6163a7c285946faddd`, with the NumPy version pinned in [parity/python-reference.json](parity/python-reference.json). Run the parity harness from the repo root with a Python that has the pinned NumPy installed. The reference revision belongs to the maintainers' development history and is not part of this repository, so the check is run by the maintainers (point `--reference-remote` at a repository that contains the commit); CI runs the Rust test suites.
 
 ```sh
-python scripts/verify_python_parity.py --fetch-reference --reference-remote <remote-with-reference> --report /tmp/gadapt-parity-report.json
+python parity/verify_python_parity.py --fetch-reference --reference-remote <remote-with-reference> --report /tmp/gadapt-parity-report.json
 ```
 
 The script extracts the frozen Python commit into a temporary directory, runs the 234 original tests and 150 differential cases (12 of them compare parent diversity with an exact rational ratio; six subnormal inputs intentionally deviate from Python's floating-point error, six scaled inputs match the source). The report contains tool versions, source hashes, and full outputs; an existing report is not overwritten. `--fetch-reference` allows downloading the commit if it is not available locally. Python is needed only for this check — the library itself never touches Python.

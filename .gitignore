@@ -1,13 +1,12 @@
 /target/
-/tools/*/target/
-__pycache__/
 **/*.rs.bk
-*.log
 .idea/
 .vscode/
+.DS_Store
 
-# Lokalna Python okruženja i ostaci razvojnih provera nisu Rust runtime.
+# Local Python environments used by the parity harness.
 .venv/
+__pycache__/
 .hypothesis/
 .pytest_cache/
 *.log*

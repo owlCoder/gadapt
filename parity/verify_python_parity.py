@@ -83,7 +83,7 @@ def verify(args: argparse.Namespace, report: dict) -> None:
         working_tree_dirty=bool(command_output(["git", "status", "--porcelain"])),
     )
     paths = [ROOT / "Cargo.toml", ROOT / "Cargo.lock", ROOT / "parity/python-reference.json"]
-    paths += [p for folder in ["src", "tests", "scripts"] for p in (ROOT / folder).rglob("*") if p.is_file() and p.suffix in {".py", ".rs"}]
+    paths += [p for folder in ["src", "tests", "parity"] for p in (ROOT / folder).rglob("*") if p.is_file() and p.suffix in {".py", ".rs"}]
     report["source_sha256"] = {
         p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)
     }

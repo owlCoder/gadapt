@@ -9,7 +9,7 @@ readme = "README.md"
 keywords = ["optimization", "genetic-algorithm", "evolutionary", "cma-es", "black-box"]
 categories = ["algorithms", "science"]
 rust-version = "1.70"
-exclude = [".github/", "parity/", "scripts/"]
+exclude = [".github/", "parity/"]
 
 [lib]
 name = "gadapt"
