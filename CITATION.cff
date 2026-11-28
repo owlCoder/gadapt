@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "GAdapt"
+abstract: >-
+  Native Rust implementation of the self-adaptive genetic algorithm library,
+  with no Python or NumPy runtime dependency, deterministic per-seed runs,
+  typed options, and CMA/portfolio APIs.
+authors:
+  - family-names: Jovanović
+    given-names: Danijel
+  - family-names: Janković
+    given-names: Zoran
+version: 0.1.0
+license: BSD-3-Clause
+repository-code: https://github.com/owlCoder/gadapt
+keywords:
+  - optimization
+  - genetic algorithm
+  - evolutionary computation
+  - CMA-ES
+  - Rust
+references:
+  - type: software
+    title: "GAdapt (original Python implementation)"
+    authors:
+      - family-names: Janković
+        given-names: Zoran
+    repository-code: https://github.com/bpzoran/gadapt
+    notes: >-
+      Original Python implementation of GAdapt; the native Rust crate
+      preserves its default call semantics, with intentional differences
+      documented in docs/PARITY.md.

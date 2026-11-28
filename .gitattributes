@@ -1,0 +1,2 @@
+# The pinned Python reference manifest is compared byte for byte.
+/parity/** -text
