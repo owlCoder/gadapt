@@ -124,6 +124,27 @@ pub fn jacobi(a: &mut [f64], d: usize) -> (Vec<f64>, Vec<f64>) {
 }
 
 /// One CMA-ES run in the unit cube, advanced generation by generation.
+///
+/// # Examples
+///
+/// ```
+/// use gadapt::{CmaState, Rng};
+/// let mut cma = CmaState::new(vec![0.5, 0.5], 0.3, 4, None); // d = 2, lambda = 4
+/// let mut rng = Rng::new(42);
+/// for _ in 0..10 {
+///     let (xs, _zs) = cma.ask(&mut rng);
+///     assert_eq!(xs.len(), 4); // lambda candidates, already reflected into [0, 1]^d
+///     let fs: Vec<f64> = xs
+///         .iter()
+///         .map(|x| x.iter().map(|v| (v - 0.5).powi(2)).sum())
+///         .collect();
+///     cma.tell(&xs, &fs);
+/// }
+/// assert_eq!(cma.dimension(), 2);
+/// assert_eq!(cma.lambda(), 4);
+/// assert_eq!(cma.generation(), 10);
+/// assert!(cma.best_f().is_finite());
+/// ```
 pub struct CmaState {
     d: usize,
     lambda: usize,

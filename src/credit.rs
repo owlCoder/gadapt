@@ -122,6 +122,42 @@ pub struct PhysicalArmSummary {
 ///
 /// These are heuristic arm-selection bounds for a nonstationary optimizer,
 /// not a proof of superior search quality or a certificate of feasibility.
+///
+/// # Examples
+///
+/// ```
+/// use gadapt::{PhysicalObservation, PhysicalStatus, Rng, VerifiedCallRateBandit};
+/// let mut bandit = VerifiedCallRateBandit::new(2, 0.05).unwrap();
+/// let a = bandit.add_operator();
+/// let b = bandit.add_operator();
+/// bandit
+///     .observe(
+///         a,
+///         &PhysicalObservation {
+///             status: PhysicalStatus::VerifiedFeasible,
+///             actual_calls: 2,
+///             scenario_ids: vec!["summer".to_string(), "winter".to_string()],
+///             measured_violations: vec![0.0, 0.0],
+///         },
+///     )
+///     .unwrap();
+/// bandit
+///     .observe(
+///         b,
+///         &PhysicalObservation {
+///             status: PhysicalStatus::MeasuredInfeasible,
+///             actual_calls: 1,
+///             scenario_ids: vec!["summer".to_string()],
+///             measured_violations: vec![0.3],
+///         },
+///     )
+///     .unwrap();
+/// let mut rng = Rng::new(1);
+/// assert!(matches!(bandit.choose(&mut rng), Some(0) | Some(1))); // both arms tried
+/// let summary = bandit.summary();
+/// assert_eq!(summary[a].certified_success_per_true_call, Some(0.5));
+/// assert_eq!(summary[b].certified_success_per_true_call, Some(0.0));
+/// ```
 #[derive(Clone)]
 pub struct VerifiedCallRateBandit {
     scenario_count: usize,

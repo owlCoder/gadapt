@@ -78,6 +78,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Documentation
 
 - Rustdoc for the whole public API: crate-level overview (quick start, module map, opt-in options, budget and per-seed determinism guarantees, MSRV 1.70), doc comments on all public items, and 5 new doctests (`Rng::new`, `GA::new`/`constrained`/`try_new`/`execute`).
+- Documentation: runnable examples for the main public types (`Options`, `RunResult`, `ExitCriterion`, `Fitness`, `ConstraintMethod`, `FinalReevaluation`, `Variable`, `GAError`, `GA::add`/`GA::with_scenarios`, `PortfolioParams`/`PortfolioResult`/`PortfolioError`/`PortfolioParams::s1_preset`, `CmaState`, `VerifiedCallRateBandit`).
 - README sections (English) for building, the rustdoc workflow, evaluation budget, opt-in panic catching, and the opt-in stability portfolio.
 - `docs/PARITY.md` documents the parity contract with the original Python library and the remaining intentional differences.
 

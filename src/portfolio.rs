@@ -36,12 +36,12 @@
 //! precision, finite `min < max`) are accepted; anything else is a typed
 //! [PortfolioError::Configuration].
 //!
-//! # Seed policy and determinism (same as the S1 prototype)
+//! # Seed policy and determinism (same as the stability preset prototype)
 //!
 //! GA restart `k` uses seed `mix(seed, 200 + k)`; the CMA arm uses `Rng::new(mix(seed, 300))`.
 //! `mix` is the splitmix64-style combiner of the stability tool. Given the same seed, a
 //! deterministic objective, identical numeric conditions and `ga_options.timeout == None`
-//! (as in the S1 preset), the whole run — including the complete sequence of evaluated points —
+//! (as in [`PortfolioParams::s1_preset`]), the whole run — including the complete sequence of evaluated points —
 //! is bit-deterministic. With `seed_ga`, the global-best snapshot used to seed a GA restart is
 //! requested through the scheduler channel, so it is the scheduler's exact state at that logical
 //! point (no race with the CMA arm). A wall-clock `timeout` in `ga_options` is inherently not
@@ -52,7 +52,7 @@
 //! The CMA population is hard-capped: the base lambda is validated before any call and every
 //! IPOP-restart derivative `base * inc^k` saturates at [`MAX_CMA_POPULATION`] (scaled down for
 //! large dimensions), so a restart can never trigger an oversized allocation. The confirmed
-//! S1 preset never reaches the cap.
+//! [`PortfolioParams::s1_preset`] configuration never reaches the cap.
 use crate::cma::MAX_CMA_DIMENSION;
 use crate::{
     CmaState, ExitCriterion, FinalReevaluation, FinalReevaluationReport, FinalReevaluationSamples,
@@ -64,10 +64,27 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvError, Sender, TryRecvError};
 use std::sync::Arc;
 
-/// Scheduler and arm parameters of the portfolio. Defaults match the S1 prototype scheduler
+/// Scheduler and arm parameters of the portfolio. Defaults match the stability preset's scheduler
 /// defaults (`pf` without overrides, except `max_evaluations`/`seed` which are run-specific
-/// here); note that `ga_options` defaults to a plain [`Options::default`], **not** to the frozen
+/// here); note that `ga_options` defaults to a plain [`Options::default`], **not** to the fixed
 /// stability configuration — use [`PortfolioParams::s1_preset`] for that.
+///
+/// # Examples
+///
+/// ```
+/// use gadapt::{run_portfolio, PortfolioParams, Variable};
+/// let mut objective = |x: &[f64]| (x[0] - 0.3).powi(2);
+/// let vars = [Variable::new(0.0, 1.0, None).unwrap()];
+/// let params = PortfolioParams {
+///     seed: 7,
+///     max_evaluations: 1_000,
+///     chunk: 100,
+///     ..PortfolioParams::default() // keep every other default
+/// };
+/// let result = run_portfolio(&mut objective, &vars, &params).unwrap();
+/// assert_eq!(result.evaluations, 1_000);
+/// assert!(result.best.is_finite());
+/// ```
 #[derive(Clone, Debug)]
 pub struct PortfolioParams {
     /// Base seed of the run; see the module docs for the per-arm seed policy.
@@ -188,7 +205,8 @@ impl Default for PortfolioParams {
 /// Hard upper bound for the CMA population of the portfolio arms. The base lambda is validated
 /// against this bound before any objective call, and every IPOP-restart derivative
 /// `base * inc^k` saturates at it (dimension-scaled), so a restart can never request an
-/// oversized allocation. The frozen S1 preset (`lambda_mult = 4`) stays far below the cap.
+/// oversized allocation. The fixed [`PortfolioParams::s1_preset`] configuration (`lambda_mult = 4`)
+/// stays far below the cap.
 pub const MAX_CMA_POPULATION: usize = 1 << 16;
 
 /// Effective CMA population cap for dimension `d`: at most [`MAX_CMA_POPULATION`], and small
@@ -203,6 +221,21 @@ impl PortfolioParams {
     /// unchanged. `seed` and `max_evaluations` are the run-specific arguments; every GA restart
     /// still overrides the template's `seed`/`max_evaluations` (`mix(seed, 200 + k)` and the full
     /// budget), exactly as in the prototype.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use gadapt::{run_portfolio, PortfolioParams, Variable};
+    /// let mut objective = |x: &[f64]| x.iter().map(|v| (v - 0.5).powi(2)).sum::<f64>();
+    /// let vars = [
+    ///     Variable::new(0.0, 1.0, None).unwrap(),
+    ///     Variable::new(0.0, 1.0, None).unwrap(),
+    /// ];
+    /// let params = PortfolioParams::s1_preset(7, 2_000);
+    /// let result = run_portfolio(&mut objective, &vars, &params).unwrap();
+    /// assert_eq!(result.evaluations, 2_000);
+    /// assert!(result.best.is_finite());
+    /// ```
     pub fn s1_preset(seed: u64, max_evaluations: usize) -> Self {
         Self {
             seed,
@@ -260,6 +293,21 @@ pub fn s1_ga_options(seed: u64, max_evaluations: usize) -> Options {
 }
 
 /// Typed error of [run_portfolio].
+///
+/// # Examples
+///
+/// ```
+/// use gadapt::{run_portfolio, PortfolioError, PortfolioParams, Variable};
+/// let mut objective = |x: &[f64]| x[0];
+/// // A discrete variable is rejected before any objective call.
+/// let vars = [Variable::new(0.0, 1.0, Some(0.5)).unwrap()];
+/// let params = PortfolioParams {
+///     max_evaluations: 100,
+///     ..PortfolioParams::default()
+/// };
+/// let err = run_portfolio(&mut objective, &vars, &params).unwrap_err();
+/// assert!(matches!(err, PortfolioError::Configuration(_)));
+/// ```
 #[derive(Debug)]
 pub enum PortfolioError {
     /// Invalid variables or parameters (e.g. a discrete variable); rejected before any objective call.
@@ -282,6 +330,25 @@ impl fmt::Display for PortfolioError {
 impl std::error::Error for PortfolioError {}
 
 /// Outcome of one [run_portfolio] execution.
+///
+/// # Examples
+///
+/// ```
+/// use gadapt::{run_portfolio, PortfolioParams, Variable};
+/// let mut objective = |x: &[f64]| (x[0] - 0.3).powi(2);
+/// let vars = [Variable::new(0.0, 1.0, None).unwrap()];
+/// let params = PortfolioParams {
+///     seed: 1,
+///     max_evaluations: 800,
+///     ..PortfolioParams::default()
+/// };
+/// let result = run_portfolio(&mut objective, &vars, &params).unwrap();
+/// assert_eq!(result.evaluations, 800);
+/// assert_eq!(result.ga_calls + result.cma_calls, 800);
+/// assert!(result.best.is_finite());
+/// assert_eq!(result.best_point.as_ref().map(|p| p.len()), Some(1));
+/// assert_eq!(result.best_trace.last().map(|(_, f)| *f), Some(result.best));
+/// ```
 #[derive(Clone, Debug)]
 pub struct PortfolioResult {
     /// Real objective calls made; never more than `params.max_evaluations`.
@@ -318,7 +385,7 @@ pub struct PortfolioResult {
     pub evaluation_threads_used: usize,
 }
 
-/// splitmix64-style combiner of (seed, counter) -> library seed, identical to the S1 tool.
+/// splitmix64-style combiner of (seed, counter) -> library seed, identical to the stability tooling.
 fn mix(seed: u64, k: u64) -> u64 {
     let mut z = seed
         .wrapping_mul(0x9E37_79B9_7F4A_7C15)
@@ -697,7 +764,7 @@ impl CmaArm {
                 let cap = lambda_cap(d);
                 let lam_f = (self.base as f64) * p.inc.powi(self.k);
                 // IPOP growth saturates at the hard cap instead of overflowing into a huge
-                // allocation; the S1 preset never reaches the cap.
+                // allocation; the preset never reaches the cap.
                 let lam = if lam_f.is_finite() && lam_f <= cap as f64 {
                     lam_f.round() as usize
                 } else {
@@ -1221,7 +1288,7 @@ fn validate(variables: &[Variable], p: &PortfolioParams) -> Result<(), Portfolio
 ///
 /// `objective` receives points in the declared variable domain and is only called on the calling
 /// thread. Invalid variables, parameters and GA options are rejected with
-/// [PortfolioError::Configuration] before the first objective call. For the S1 stability
+/// [PortfolioError::Configuration] before the first objective call. For the stability
 /// configuration use [PortfolioParams::s1_preset]. See the module docs for the threading,
 /// budget and determinism contract.
 ///

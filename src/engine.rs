@@ -350,6 +350,37 @@ impl<'a> GA<'a> {
 
     /// Optimize a mean objective over a registered finite scenario suite.
     /// Feasibility requires measured zero violation in every scenario.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use std::cell::Cell;
+    /// use gadapt::{GA, ScenarioMode, ScenarioObjective, ScenarioOutcome};
+    /// // An independent physical call counter: the evaluator advances it once
+    /// // per solve, and the adapter audits that exactly.
+    /// let calls = Cell::new(0usize);
+    /// let suite = ScenarioObjective::new(
+    ///     vec!["summer".to_string(), "winter".to_string()],
+    ///     1_000, // physical call budget of the suite
+    ///     ScenarioMode::Full,
+    ///     |xs: &[f64], _scenario: &str| {
+    ///         calls.set(calls.get() + 1);
+    ///         ScenarioOutcome::Measured {
+    ///             objective: xs[0] * xs[0],
+    ///             violation: 0.0,
+    ///         }
+    ///     },
+    ///     || calls.get(),
+    /// )
+    /// .unwrap();
+    /// let mut ga = GA::with_scenarios(suite);
+    /// ga.add(-2.0, 2.0, None).unwrap();
+    /// ga.options.max_evaluations = Some(400);
+    /// let result = ga.execute().unwrap();
+    /// assert!(result.success);
+    /// assert!(result.scenario_summary.is_some());
+    /// assert!(calls.get() <= 1_000);
+    /// ```
     pub fn with_scenarios(objective: ScenarioObjective<'a>) -> Self {
         let mut ga = Self::from_objective(ObjectiveSource::Scenarios(objective));
         ga.options.constraint_handling = Some(ConstraintMethod::FeasibilityRules);
@@ -424,6 +455,27 @@ impl<'a> GA<'a> {
     /// Register one decision variable on `[min, max]` with an optional discrete
     /// `step` (`None` = continuous). Variables are passed to the objective in
     /// registration order.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use gadapt::GA;
+    /// let mut ga = GA::new(|xs: &[f64]| (xs[0] - 0.7).powi(2));
+    /// // A discrete variable, as in ORPD control grids: the effective domain
+    /// // is the nominal grid {0.0, 0.1, ..., 1.0}.
+    /// ga.add(0.0, 1.0, Some(0.1)).unwrap();
+    /// ga.options.max_evaluations = Some(500);
+    /// // With reliability mode + discrete certification the whole grid is
+    /// // inspected exhaustively when it fits the budget.
+    /// ga.options.reliability_mode = true;
+    /// ga.options.discrete_certification = true;
+    /// ga.options.acceptable_cost = Some(-1.0); // unreachable target: inspect all 11 points
+    /// let result = ga.execute().unwrap();
+    /// assert!(result.success);
+    /// assert_eq!(result.discrete_space_size, Some(11));
+    /// assert_eq!(result.discrete_points_checked, Some(11));
+    /// assert!(ga.variables[0].contains(result.result_values[0]));
+    /// ```
     ///
     /// # Errors
     /// Returns [`GAError::Configuration`] unless the bounds are finite with

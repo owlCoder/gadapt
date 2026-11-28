@@ -12,6 +12,24 @@ pub enum GridPrecision {
 
 /// One decision variable: a bounded interval with an optional discrete step
 /// and a nominal-grid rounding policy.
+///
+/// # Examples
+///
+/// ```
+/// use gadapt::Variable;
+/// // Continuous variable.
+/// let x = Variable::new(-5.0, 5.0, None).unwrap();
+/// assert_eq!(x.grid_len(), None);
+/// assert!(x.contains(3.25));
+///
+/// // Discrete (stepped) variable, as used for ORPD-style control grids: the
+/// // effective domain is the nominal grid `min + i * step`.
+/// let tap = Variable::new(0.9, 1.1, Some(0.01)).unwrap();
+/// assert_eq!(tap.grid_len(), Some(21));
+/// assert_eq!(tap.grid_point(2), Some(0.92));
+/// assert!(tap.contains(1.0));
+/// assert!(!tap.contains(0.905));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Variable {
     /// Lower bound (inclusive); must be finite.
@@ -320,6 +338,19 @@ pub(crate) fn numeric_cmp(a: f64, b: f64) -> std::cmp::Ordering {
 /// Objective value returned by the callback: a scalar to minimize, or a
 /// constrained objective plus a nonnegative aggregate violation (zero exactly
 /// when the candidate is feasible).
+///
+/// # Examples
+///
+/// ```
+/// use gadapt::Fitness;
+/// assert_eq!(Fitness::Scalar(2.0).pair(), (2.0, 0.0));
+/// let f = Fitness::Constrained {
+///     objective: 1.5,
+///     violation: 0.25,
+/// };
+/// assert_eq!(f.pair(), (1.5, 0.25));
+/// assert_eq!(Fitness::from(3.0), Fitness::Scalar(3.0));
+/// ```
 pub enum Fitness {
     /// Plain scalar objective.
     Scalar(f64),
@@ -587,6 +618,20 @@ pub enum GeneCountBound {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// When the run stops (in addition to the evaluation budget, timeout, exit
 /// callback, and a finite `number_of_generations`).
+///
+/// # Examples
+///
+/// ```
+/// use gadapt::{ExitCriterion, GA, Termination};
+/// let mut ga = GA::new(|xs: &[f64]| (xs[0] - 1.0).powi(2));
+/// ga.add(-5.0, 5.0, None).unwrap();
+/// // Stop exactly when the evaluation budget is used up.
+/// ga.options.exit_criterion = ExitCriterion::Evaluations;
+/// ga.options.max_evaluations = Some(500);
+/// let result = ga.execute().unwrap();
+/// assert_eq!(result.termination_reason, Termination::EvaluationBudget);
+/// assert!(result.objective_evaluations <= 500);
+/// ```
 pub enum ExitCriterion {
     /// Stop when the average cost of the population reaches `requested_cost`.
     AverageCost,
@@ -619,6 +664,26 @@ pub enum ExitCriterion {
 /// i.e. `reserve = 10 % of B`, `top_k = 8`.
 ///
 /// The default `None` keeps the historical behavior bit-identical.
+///
+/// # Examples
+///
+/// ```
+/// use gadapt::{FinalReevaluation, FinalReevaluationSamples, GA};
+/// let mut ga = GA::new(|xs: &[f64]| xs.iter().map(|v| v * v).sum::<f64>());
+/// ga.add(-5.0, 5.0, None).unwrap();
+/// ga.options.max_evaluations = Some(1_000);
+/// ga.options.final_reevaluation = Some(FinalReevaluation {
+///     reserve_fraction: 0.1, // 100 of the 1_000 evaluations are reserved
+///     top_k: 4,
+///     samples: FinalReevaluationSamples::SplitReserve,
+/// });
+/// let result = ga.execute().unwrap();
+/// assert!(result.objective_evaluations <= 1_000);
+/// let report = result.final_reevaluation.unwrap();
+/// assert_eq!(report.reserve, 100);
+/// assert_eq!(report.evaluations, 100);
+/// assert!(report.winner_mean.is_some_and(|m| m.is_finite()));
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct FinalReevaluation {
     /// Share of `max_evaluations` reserved for the final re-evaluation; must be in
@@ -710,6 +775,27 @@ pub struct FinalReevaluationReport {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// How constraint violations are combined with the objective for ranking.
+///
+/// # Examples
+///
+/// ```
+/// use gadapt::{ConstraintMethod, Fitness, GA};
+/// // Penalty ranking: `constraint_penalty_weight * violation` is added to the
+/// // objective when candidates are ranked.
+/// let mut ga = GA::try_new(|xs: &[f64]| {
+///     Ok(Fitness::Constrained {
+///         objective: (xs[0] - 2.0).powi(2),
+///         violation: (1.0 - xs[0]).max(0.0),
+///     })
+/// });
+/// ga.add(-2.0, 3.0, None).unwrap();
+/// ga.options.constraint_handling = Some(ConstraintMethod::Penalty);
+/// ga.options.max_evaluations = Some(1_000);
+/// let result = ga.execute().unwrap();
+/// assert!(result.success);
+/// assert!(result.best_objective.is_some_and(|f| f.is_finite()));
+/// // `GA::constrained` instead selects `ConstraintMethod::FeasibilityRules`.
+/// ```
 pub enum ConstraintMethod {
     /// Add `constraint_penalty_weight * violation` to the objective.
     Penalty,
@@ -728,6 +814,25 @@ pub enum ConstraintMethod {
 /// switches (`mixed_random_share`, `columnar_selection_random`,
 /// `gene_count_bound`, `upstream_budget_semantics`, `DiversityMetric::LogStd`,
 /// ...) are off unless set explicitly.
+///
+/// # Examples
+///
+/// ```
+/// use gadapt::{ExitCriterion, GA, Options};
+/// let mut ga = GA::new(|xs: &[f64]| xs.iter().map(|v| v * v).sum::<f64>());
+/// ga.add(-5.0, 5.0, None).unwrap();
+/// ga.options = Options {
+///     population_size: 16,
+///     exit_criterion: ExitCriterion::Evaluations,
+///     max_evaluations: Some(500),
+///     seed: 7,
+///     ..Options::default() // keep every other default
+/// };
+/// let result = ga.execute().unwrap();
+/// assert!(result.objective_evaluations <= 500);
+/// assert_eq!(result.seed, 7);
+/// assert!(result.best_objective.is_some_and(|f| f.is_finite()));
+/// ```
 #[derive(Clone, Debug)]
 pub struct Options {
     /// Population size (default `32`); must be in `4..=65536` and leave at
@@ -1491,6 +1596,25 @@ pub enum EvaluationThreadsFallback {
 }
 
 /// Full outcome of one [`GA::execute`](crate::GA::execute) run.
+///
+/// # Examples
+///
+/// ```
+/// use gadapt::{GA, SolutionStatus};
+/// let mut ga = GA::new(|xs: &[f64]| (xs[0] - 2.0).powi(2));
+/// ga.add(-5.0, 5.0, None).unwrap();
+/// ga.options.max_evaluations = Some(1_000);
+/// ga.options.acceptable_cost = Some(0.01);
+/// let result = ga.execute().unwrap();
+/// assert!(result.success);
+/// assert!(result.objective_evaluations <= 1_000);
+/// assert!(result.best_objective.is_some_and(|f| f.is_finite()));
+/// assert!(matches!(
+///     result.solution_status,
+///     SolutionStatus::Acceptable | SolutionStatus::Feasible
+/// ));
+/// assert!(!result.min_cost_per_generation.is_empty());
+/// ```
 #[derive(Clone, Debug)]
 pub struct RunResult {
     /// At least one valid evaluation was retained. See solution_status for quality.
@@ -1602,6 +1726,30 @@ pub struct RunResult {
 }
 
 /// Error type of [`GA`](crate::GA) and of the scenario/bandit adapters.
+///
+/// # Examples
+///
+/// ```
+/// use gadapt::{GA, GAError};
+/// // Invalid configuration: rejected before any objective call.
+/// let mut ga = GA::new(|xs: &[f64]| xs[0]);
+/// ga.add(-1.0, 1.0, None).unwrap();
+/// ga.options.population_size = 3; // must be in 4..=65536
+/// assert!(matches!(
+///     ga.execute().unwrap_err(),
+///     GAError::Configuration(_)
+/// ));
+///
+/// // An objective panic becomes a typed error with the opt-in enabled.
+/// let mut ga = GA::new(|_: &[f64]| panic!("boom"));
+/// ga.add(0.0, 1.0, None).unwrap();
+/// ga.options.catch_objective_panics = true;
+/// ga.options.max_evaluations = Some(10);
+/// match ga.execute() {
+///     Err(GAError::ObjectivePanic { evaluations, .. }) => assert!(evaluations <= 10),
+///     other => panic!("expected GAError::ObjectivePanic, got {other:?}"),
+/// }
+/// ```
 #[derive(Debug)]
 pub enum GAError {
     /// Invalid configuration or invalid user input, rejected before any
