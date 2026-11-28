@@ -126,10 +126,13 @@ Each item below is a deliberate, documented deviation of the native port.
 ## 4. Running the parity check
 
 From the repository root, with a Python interpreter that has the pinned NumPy
-installed:
+installed. The reference revision belongs to the maintainers' development history
+and is not part of this repository; pass `--reference-remote` with a repository that
+contains it. CI runs the Rust test suites only.
 
 ```sh
-python scripts/verify_python_parity.py --fetch-reference --report parity-report.json
+python scripts/verify_python_parity.py --fetch-reference --reference-remote <remote-with-reference> \
+  --report parity-report.json
 ```
 
 What the script does:

@@ -64,7 +64,7 @@ def verify(args: argparse.Namespace, report: dict) -> None:
     if not available:
         if not args.fetch_reference:
             raise VerificationError("Nedostaje zamrznuta referenca; ponovi sa --fetch-reference")
-        subprocess.run(["git", "fetch", "--no-tags", "--depth=1", "origin", commit], cwd=ROOT, check=True)
+        subprocess.run(["git", "fetch", "--no-tags", "--depth=1", args.reference_remote, commit], cwd=ROOT, check=True)
     interpreter = shutil.which(args.python)
     if interpreter is None:
         raise VerificationError("Nije pronađen zadati Python interpreter")
@@ -122,6 +122,7 @@ def main() -> int:
     parser.add_argument("--python", default=sys.executable, help="Python sa NumPy paketom")
     parser.add_argument("--numpy-version", help="Eksplicitna alternativna NumPy verzija za proveru kompatibilnosti")
     parser.add_argument("--fetch-reference", action="store_true", help="Preuzmi nedostajući referentni commit")
+    parser.add_argument("--reference-remote", default="origin", help="Git remote ili URL sa referentnim commit-om (podrazumevano origin)")
     parser.add_argument("--report", type=Path, help="Nova JSON datoteka sa poreklom i punim izlazima provera")
     args = parser.parse_args()
     if args.report is not None and args.report.exists():
