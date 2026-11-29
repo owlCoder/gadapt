@@ -16,8 +16,10 @@ pub struct CandidateView<'a> {
     pub violation: Option<f64>,
     /// Adaptation score; may be based on an incomplete ranking surrogate.
     pub score: Option<f64>,
-    /// Diversity-relevant distance to the candidate's parents (1.0 for initial
-    /// or immigrant candidates).
+    /// Structural (value-space) distance between the candidate's two parents
+    /// (per-variable difference normalized by the variable span, averaged,
+    /// capped at 1.0); 1.0 for initial or immigrant candidates, which have no
+    /// parents.
     pub parent_distance: f64,
 }
 
@@ -39,9 +41,9 @@ impl<'a> From<&'a Candidate> for CandidateView<'a> {
 pub struct OffspringView<'a> {
     /// Decision-variable values of the offspring before mutation.
     pub values: &'a [f64],
-    /// Structural (value-space) distance to the parents.
+    /// Structural (value-space) distance between the offspring's two parents.
     pub parent_distance: f64,
-    /// Cost-space distance to the parents.
+    /// Cost-space distance between the offspring's two parents.
     pub parent_cost_distance: f64,
 }
 

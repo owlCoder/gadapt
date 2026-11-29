@@ -499,15 +499,19 @@ pub enum PopulationMutationRate {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-/// Which offspring are selected for population mutation.
+/// Which offspring are selected for population mutation. For the parent-based
+/// variants the ranking key is the distance *between the two parents* (see
+/// [`CandidateView::parent_distance`](crate::CandidateView::parent_distance));
+/// selection prefers the smallest key, i.e. offspring whose parents are
+/// nearest, not farthest.
 pub enum OffspringMutationSelection {
     /// Uniformly at random.
     Random,
-    /// Those farthest from their parents in value space.
+    /// Those whose two parents are closest in value space.
     ParentStructuralDiversity,
-    /// Those farthest from their parents in cost space.
+    /// Those whose two parents are closest in cost space.
     ParentCostDiversity,
-    /// Those farthest in either space (randomly per offspring).
+    /// Those closest in either space (randomly per offspring).
     ParentDiversity,
     /// Randomly structural- or cost-diversity-based per offspring.
     Mixed,
@@ -884,6 +888,12 @@ pub struct Options {
     /// [`CrossoverProbabilityPolicy::Fixed`]).
     pub crossover_probability_policy: CrossoverProbabilityPolicy,
     /// Fixed crossover probability (default `0.5`); must be in `[0, 1]`.
+    ///
+    /// With [`Crossover::Blending`] and [`Crossover::Uniform`] a pair is retried
+    /// with the probability raised by 0.1 (capped at 1.0) until at least one
+    /// gene actually crosses, so `0.0` still crosses every pair — as in the
+    /// Python reference. [`Crossover::Differential`] makes a single Bernoulli
+    /// trial per pair: at `0.0` the offspring are exact copies of the parents.
     pub crossover_probability: f64,
     /// Lower bound of the diversity-adapted crossover probability interval
     /// (default `0.5`); must be in `[0, 1]` and `<= crossover_max_probability`.
@@ -1162,7 +1172,12 @@ pub struct Options {
     /// winner and `best_objective` is its mean over the re-evaluation samples. Not
     /// supported together with `discrete_certification`. With `cache_evaluations`,
     /// re-evaluations of already cached points are served from the cache and not
-    /// charged (consistent with the cache semantics). See [`FinalReevaluation`].
+    /// charged (consistent with the cache semantics): if every re-evaluated point
+    /// is already cached, the phase charges nothing
+    /// ([`FinalReevaluationReport::evaluations`] is 0) and the winner is picked
+    /// among cached values — on a noisy objective that measures no new
+    /// information, and [`RunWarning::FinalReevaluationAllCacheHits`] is reported.
+    /// See [`FinalReevaluation`].
     ///
     /// ```
     /// use gadapt::{FinalReevaluation, FinalReevaluationSamples, GA};
@@ -1587,7 +1602,10 @@ pub enum Termination {
     PhysicalBudget,
     /// `number_of_generations` was reached.
     GenerationLimit,
-    /// The stagnation restart patience expired.
+    /// `max_attempt_no` consecutive generations without improvement under the
+    /// `AverageCost`/`MinimumCost` exit criterion (non-reliability mode).
+    /// [`Options::stagnation_restart_patience`] triggers restarts, never this
+    /// termination reason.
     Stagnation,
     /// `requested_cost` was reached by a verified feasible candidate.
     RequestedCost,
@@ -1613,6 +1631,12 @@ pub enum RunWarning {
     DiscreteCertificationUnavailable,
     /// The run ended because of the wall-clock timeout.
     Timeout,
+    /// Every `final_reevaluation` sample was served from the evaluation cache
+    /// (`cache_evaluations` was on and all top-k points were already cached):
+    /// the phase charged no objective calls
+    /// ([`FinalReevaluationReport::evaluations`] is 0), so on a noisy objective
+    /// it measured no new information and the winner is the cached best.
+    FinalReevaluationAllCacheHits,
 }
 
 /// Native telemetry. A listener runs synchronously on the optimizer thread.

@@ -1772,6 +1772,13 @@ impl<'a> GA<'a> {
                 record.best = Some(winner.clone());
                 reeval_winner = Some(winner);
             }
+            if options.cache_evaluations && report.candidates > 0 && report.evaluations == 0 {
+                // Every re-evaluation sample was a cache hit: the phase measured
+                // no new objective calls on (possibly noisy) objectives.
+                record
+                    .warnings
+                    .push(RunWarning::FinalReevaluationAllCacheHits);
+            }
             reeval_report = Some(report);
         }
         let stats = GenerationStats {

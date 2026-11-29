@@ -92,8 +92,10 @@ pub struct PortfolioParams {
     /// Exact total budget of real objective calls shared by both arms.
     pub max_evaluations: usize,
     /// Template of the GA options for every GA restart. `seed` and `max_evaluations` are overridden
-    /// by the portfolio (per-restart seed `mix(seed, 200 + k)`, internal cap = the full budget, as in
-    /// the prototype); every other field is used as given.
+    /// by the portfolio (per-restart seed `mix(seed, 200 + k)`, internal cap = the full budget, or
+    /// `max_evaluations - reserve` when [`PortfolioParams::final_reevaluation`] is set, because the
+    /// scheduler and the GA arm then run on the search budget and the reserve is spent afterwards;
+    /// as in the prototype); every other field is used as given.
     pub ga_options: Options,
     /// Calls per scheduling slice.
     pub chunk: usize,
