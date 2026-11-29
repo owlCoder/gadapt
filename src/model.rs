@@ -933,7 +933,15 @@ pub struct Options {
     /// must be in `[0, 1]`.
     pub decision_variable_mutation_fraction: f64,
     /// Cap on the number of mutated offspring per generation (default `None` =
-    /// no explicit cap beyond the population size).
+    /// no explicit cap beyond the population size). When `None`, the effective
+    /// maximum is `min(round(population_size * 0.5 * population_mutation_fraction),
+    /// round(population_size * keep_elitism_percentage / 100) - immigration_number - 1)`
+    /// (round-half-to-even, saturating at 0) — the same formula as the Python
+    /// reference, which bounds the quota by the elitist count
+    /// `round(population_size * keep_elitism_percentage / 100)`, not by the
+    /// crate-internal elite count `Options::keep_count()`. For odd population sizes combined with
+    /// immigration the quota can therefore be 0, in which case no offspring is
+    /// mutated in the whole run.
     pub max_mutated_candidates: Option<usize>,
     /// Cap on the number of mutated genes per offspring (default `None` = no
     /// cap); paired and true-call credit force `Some(1)`.

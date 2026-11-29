@@ -147,6 +147,12 @@ impl MutationContext<'_> {
         }
         let options = self.options;
         let maximum = options.max_mutated_candidates.unwrap_or_else(|| {
+            // Same formula as the Python reference: the quota is bounded
+            // by round(pop*pct/100) - immigration - 1,
+            // not by the elite count Options::keep_count(). Ties round to
+            // even, and the float-to-int cast saturates at 0, so odd
+            // population sizes with immigration can yield a quota of 0 —
+            // then no offspring is mutated at all (same in Python).
             let requested = round_ties_even(
                 options.population_size as f64 * 0.5 * options.population_mutation_fraction,
             );
@@ -579,6 +585,52 @@ mod tests {
             ),
             [false, true]
         );
+    }
+
+    #[test]
+    fn default_mutation_quota_uses_the_python_bound_and_can_be_zero() {
+        // The default maximum number of mutated offspring is
+        // min(round(pop * 0.5 * fraction), round(pop * keep_pct / 100) - imm - 1)
+        // with ties to even — the Python reference's formula, bounded by the
+        // elitist count round(pop*pct/100), not by Options::keep_count().
+        // pop=5, 50% elitism, 1 immigrant -> quota 0 (mutation silently off);
+        // pop=5 without immigration -> 1; pop=6 with 1 immigrant -> 1.
+        let selected_count = |pop: usize, immigration: usize| {
+            let options = Options {
+                population_size: pop,
+                immigration_number: immigration,
+                population_mutation_rates: vec![PopulationMutationRate::Strict],
+                offspring_mutation_selection: OffspringMutationSelection::Random,
+                ..Options::default()
+            };
+            let context = MutationContext {
+                vars: &[],
+                options: &options,
+                columns: &[],
+                average_column: 0.5,
+                cost_diversity: 0.5,
+                stalled: 0,
+            };
+            let children: Vec<Offspring> = (0..pop)
+                .map(|_| {
+                    Offspring::new(
+                        Vec::new(),
+                        ParentDiversity {
+                            structural: 0.5,
+                            cost: 0.5,
+                        },
+                    )
+                })
+                .collect();
+            context
+                .select_offspring(&children, &mut Rng::new(7))
+                .iter()
+                .filter(|&&s| s)
+                .count()
+        };
+        assert_eq!(selected_count(5, 1), 0, "quota 0: no offspring mutated");
+        assert_eq!(selected_count(5, 0), 1);
+        assert_eq!(selected_count(6, 1), 1);
     }
 
     #[test]

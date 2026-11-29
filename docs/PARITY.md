@@ -116,6 +116,16 @@ Each item below is a deliberate, documented deviation of the native port.
    run (`no_new_evaluations`); the native `cache_evaluations` can also be combined with
    `ExitCriterion::Evaluations`, so there the same 20-generation cache-hit-only streak
    terminates the run with `Termination::NoProgress`.
+8. **Mutation quota.** When `max_mutated_candidates` is `None`, the maximum number of
+   mutated offspring per generation is
+   `min(round(population_size * 0.5 * population_mutation_fraction), round(population_size * keep_elitism_percentage / 100) - immigration_number - 1)`
+   with round-half-to-even and saturation at 0 — the same formula as the Python
+   reference. The bound is `round(pop * pct / 100) - immigration - 1`, not
+   `Options::keep_count()` (the elite count used for survival,
+   `pop - round(pop * (1 - pct/100))`). Consequently, odd population sizes
+   combined with immigration can make the quota 0, so no offspring is mutated
+   in that run — identical in Python, where the same degenerate quota is
+   accepted silently.
 7. **Opt-in options without a Python counterpart.** These change behavior only
    when explicitly enabled; every default preserves the Python-compatible
    flow: `mixed_random_share` (fixed probability of taking the random branch
