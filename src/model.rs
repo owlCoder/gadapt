@@ -664,6 +664,12 @@ pub enum ExitCriterion {
     /// `exit_check="evaluations"`. Requires `max_evaluations` to be set; the exit then
     /// happens only on the budget, timeout, or exit callback (a finite
     /// `number_of_generations` remains an additional upper limit).
+    ///
+    /// With [`Options::cache_evaluations`] enabled, cache hits are not charged, so a
+    /// population that only produces cache hits would never spend the budget; after 20
+    /// consecutive generations without a single charged evaluation the run therefore
+    /// also terminates with [`Termination::NoProgress`]. With the cache off (the
+    /// default) a cache-hit-only streak is not an exit reason.
     Evaluations,
 }
 /// Opt-in final re-evaluation of the best candidates, for noisy (stochastic)
@@ -1011,6 +1017,13 @@ pub struct Options {
     pub acceptable_cost: Option<f64>,
     /// Cache repeated objective calls at identical points (default `false`);
     /// cache hits are not charged to `max_evaluations`.
+    ///
+    /// Combined with [`ExitCriterion::Evaluations`], `timeout = None` and no finite
+    /// `number_of_generations`, a run whose requests are all cache hits would never
+    /// spend its budget; after 20 consecutive generations without a charged evaluation
+    /// the run therefore terminates with [`Termination::NoProgress`] (in the Python
+    /// reference, where the cache exists only in reliability mode, the same situation
+    /// exits as `no_new_evaluations`).
     pub cache_evaluations: bool,
     /// Certify absence of an acceptable candidate over a small discrete grid
     /// (default `false`); requires `reliability_mode`.

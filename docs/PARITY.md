@@ -110,7 +110,12 @@ Each item below is a deliberate, documented deviation of the native port.
    opt-in `upstream_budget_semantics = true` switches to the exact upstream
    semantics: a budget below `population_size` is rejected and probes are
    skipped when a budget is set. `max_evaluations = None` means unlimited;
-   `Some(0)` is rejected, whereas Python's `<= 0` means unlimited.
+   `Some(0)` is rejected, whereas Python's `<= 0` means unlimited. In Python the
+   evaluation cache exists only in reliability mode (`reliability_cache_evaluations`),
+   where 20 consecutive generations without a new charged evaluation already exit the
+   run (`no_new_evaluations`); the native `cache_evaluations` can also be combined with
+   `ExitCriterion::Evaluations`, so there the same 20-generation cache-hit-only streak
+   terminates the run with `Termination::NoProgress`.
 7. **Opt-in options without a Python counterpart.** These change behavior only
    when explicitly enabled; every default preserves the Python-compatible
    flow: `mixed_random_share` (fixed probability of taking the random branch

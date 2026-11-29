@@ -1016,10 +1016,16 @@ impl<'a> GA<'a> {
             if let Some(reason) = stop {
                 break 'run reason;
             }
-            // With the Evaluations criterion the run exits only on the budget,
-            // timeout, exit callback, or generation limit (as upstream); a streak
-            // of cache-hit-only generations is not an exit reason there.
-            if idle >= 20 && options.exit_criterion != ExitCriterion::Evaluations {
+            // With the Evaluations criterion the run otherwise exits only on the
+            // budget, timeout, exit callback, or generation limit (as upstream).
+            // When caching is on, a streak of cache-hit-only generations means
+            // the budget can no longer be spent, so the idle streak terminates
+            // the run there as well (the Python reference exits
+            // "no_new_evaluations" in the same situation).
+            if idle >= 20
+                && (options.exit_criterion != ExitCriterion::Evaluations
+                    || options.cache_evaluations)
+            {
                 break 'run Termination::NoProgress;
             }
 
