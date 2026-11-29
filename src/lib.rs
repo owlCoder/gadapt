@@ -105,6 +105,8 @@
 //! The MSRV is **1.70** (`rust-version` in `Cargo.toml`); the crate builds and
 //! its library tests pass on `rust:1.70.0`.
 
+#![warn(missing_docs)]
+
 mod constraints;
 mod credit;
 mod discrete;
