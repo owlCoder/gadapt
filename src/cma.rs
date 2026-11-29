@@ -56,6 +56,13 @@ pub fn reflect(v: f64) -> f64 {
 
 /// Symmetric eigen decomposition (cyclic Jacobi). `a`: row-major d×d (destroyed).
 /// Returns (eigenvalues, eigenvectors as columns, row-major).
+///
+/// # Panics
+/// Panics unless `d > 0`, `a.len() == d * d`, and every entry of `a` is finite
+/// (the `d * d` product itself overflows and panics for absurd `d` in debug
+/// builds). Also panics when the iteration does not converge within 100
+/// sweeps; for finite symmetric input convergence is expected, and the assert
+/// is kept so a numerical failure is loud instead of returning garbage.
 pub fn jacobi(a: &mut [f64], d: usize) -> (Vec<f64>, Vec<f64>) {
     assert_eq!(a.len(), d * d);
     assert!(
