@@ -74,7 +74,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Portfolio fixes closing an independent code review (test-first): shutdown of the GA worker between reliability resamples, deterministic `seed_ga` snapshot through the scheduler channel, restart counting after join, CMA population/dimension caps, and richer `CmaState` input validation.
 - `CmaState` non-finite fitness policy: all non-finite values (`-inf`, `+inf`, NaN of either sign) count as failure for ranking, `best_f`, and the generation history, mapped to `+inf`; ordering of finite values is unchanged.
 - IPOP-CMA-ES reference authors corrected.
-- Panic audit of the public API (new `tests/panic_audit.rs`, 21 probes): all invalid `Options`/`Variable`/`PortfolioParams`/scenario/bandit/hook inputs surface as typed `GAError`/`PortfolioError` instead of panicking, and `cma::jacobi` (public via `gadapt::cma`) gained the previously missing `# Panics` rustdoc for its invalid-input asserts; no default, signature, or valid-input behavior changed.
+- Panic audit of the public API (new `tests/panic_audit.rs`, 21 probes): extreme and invalid `Options`/`Variable`/`PortfolioParams`/scenario/bandit/hook inputs are verified to surface as typed `GAError`/`PortfolioError` (none panicked; the tests guard against regressions), and `cma::jacobi` (public via `gadapt::cma`) gained the previously missing `# Panics` rustdoc for its invalid-input asserts; no default, signature, or valid-input behavior changed.
 
 ### Documentation
 
