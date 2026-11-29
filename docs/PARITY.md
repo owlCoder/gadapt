@@ -125,7 +125,11 @@ Each item below is a deliberate, documented deviation of the native port.
    (proportional cap on the mutated gene count without the code bound),
    `cost_diversity_metric = DiversityMetric::LogStd` (sample standard
    deviation of log-transformed costs instead of the mean neighboring
-   log-gap). Native-only extensions include `evaluation_threads` (opt-in
+   log-gap). Note that the default `LogRelative` cost diversity keeps a zero
+   first-generation baseline at 0 for the rest of the run — the same rule as
+   the Python reference's `log_relative` metric — while `AffineInvariant` and
+   the native `LogStd` recover to 1.0 when a positive spread appears after a
+   degenerate first generation. Native-only extensions include `evaluation_threads` (opt-in
    parallel batch evaluation with a bit-identical result for any thread
    count), `final_reevaluation`, and the `run_portfolio` two-arm portfolio.
 

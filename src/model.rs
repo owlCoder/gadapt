@@ -611,6 +611,12 @@ pub enum CompensatoryMode {
 pub enum DiversityMetric {
     /// Mean adjacent log-gap of the ranked values (default); for columnar
     /// diversity this is the sample standard deviation in log-space.
+    ///
+    /// For cost diversity, a zero first-generation baseline (all costs equal)
+    /// keeps the coefficient at 0 for the rest of the run — the same rule as
+    /// the Python reference's `log_relative` metric. [`DiversityMetric::LogStd`]
+    /// and [`DiversityMetric::AffineInvariant`] instead recover to 1.0 when a
+    /// positive spread appears after a degenerate first generation.
     LogRelative,
     /// Linear (absolute) differences.
     Linear,

@@ -127,6 +127,11 @@ pub(crate) fn cost(
                 *baseline = Some(current);
                 return 1.0;
             }
+            // A zero first-generation baseline stays 0 forever, exactly like
+            // the Python reference's log-relative cost metric (it returns 0.0
+            // whenever the first-population benchmark is 0 and never re-arms).
+            // The other metrics below recover to 1.0 when a positive spread
+            // appears after a degenerate first generation.
             if *baseline == Some(0.0) {
                 return 0.0;
             }
@@ -273,6 +278,60 @@ mod tests {
         assert_eq!(cost(&scores(&[0.0, 100.0]), metric, &mut initial), 1.0);
         assert_eq!(cost(&scores(&[0.0, 1.0]), metric, &mut initial), 1.0);
         assert_eq!(initial, Some(0.0));
+    }
+
+    #[test]
+    fn log_relative_cost_diversity_keeps_a_zero_baseline_like_python() {
+        // Parity with the Python log-relative cost metric: once the
+        // first-generation log-gap baseline is 0, the coefficient stays 0
+        // for the whole run, while LogStd and AffineInvariant recover.
+        let mut relative_base = None;
+        let mut std_base = None;
+        let mut affine_base = None;
+        assert_eq!(
+            cost(
+                &scores(&[2.0, 2.0]),
+                DiversityMetric::LogRelative,
+                &mut relative_base
+            ),
+            1.0
+        );
+        assert_eq!(
+            cost(&scores(&[2.0, 2.0]), DiversityMetric::LogStd, &mut std_base),
+            0.0
+        );
+        assert_eq!(
+            cost(
+                &scores(&[2.0, 2.0]),
+                DiversityMetric::AffineInvariant,
+                &mut affine_base
+            ),
+            0.0
+        );
+        assert_eq!(relative_base, Some(0.0));
+        // A later positive spread: LogRelative stays 0 (Python parity) ...
+        assert_eq!(
+            cost(
+                &scores(&[2.0, 9.0]),
+                DiversityMetric::LogRelative,
+                &mut relative_base
+            ),
+            0.0
+        );
+        assert_eq!(relative_base, Some(0.0));
+        // ... while LogStd and AffineInvariant recover to full diversity.
+        assert_eq!(
+            cost(&scores(&[2.0, 9.0]), DiversityMetric::LogStd, &mut std_base),
+            1.0
+        );
+        assert_eq!(
+            cost(
+                &scores(&[2.0, 9.0]),
+                DiversityMetric::AffineInvariant,
+                &mut affine_base
+            ),
+            1.0
+        );
     }
 
     #[test]
