@@ -354,10 +354,19 @@ pub(crate) fn numeric_cmp(a: f64, b: f64) -> std::cmp::Ordering {
 pub enum Fitness {
     /// Plain scalar objective.
     Scalar(f64),
-    /// Objective with a constraint violation (`objective` to minimize,
-    /// nonnegative `violation` that is zero exactly when feasible), combined
-    /// according to the configured [`ConstraintMethod`].
-    Constrained { objective: f64, violation: f64 },
+    /// Objective with a constraint violation, combined according to the
+    /// configured [`ConstraintMethod`].
+    Constrained {
+        /// Objective value to minimize, in the objective's own units; must be
+        /// finite with `|objective| <= 1e150` (anything else makes the
+        /// evaluation invalid, though still charged to the budget).
+        objective: f64,
+        /// Aggregate constraint violation; must be finite with
+        /// `0.0 <= violation <= 1e150` (a negative, non-finite or larger value
+        /// makes the evaluation invalid, though still charged to the budget),
+        /// and is `0.0` exactly when the candidate is feasible.
+        violation: f64,
+    },
 }
 impl Fitness {
     /// Collapse to an `(objective, violation)` pair; a scalar fitness has
