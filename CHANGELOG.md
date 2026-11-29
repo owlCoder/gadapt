@@ -66,6 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Crate-internal `round_ties_even` (the MSRV-safe stand-in for `f64::round_ties_even`) now rounds exact negative halves to the even neighbor (`-0.5 -> -0.0`, `-1.5 -> -2.0`, `-2.5 -> -2.0`) instead of away from zero like `f64::round`. All current callers pass non-negative values, so no run behavior changes; unit tests pin both sides of zero.
 - Four core bugs found by an independent audit: large-grid point counting now uses round-half-to-even, `+0.0`/`-0.0` are treated as a numeric tie in ranking, restart after refresh requires a non-zero refresh percentage, and a scenario request aborted before its first physical call is neither charged nor recorded.
 - Parent structural diversity is now rounded with the same format/parse decimal rounding as Python `round(x, 8)` (round-half-to-even) instead of binary scaling, with unit and GA-level regression tests.
 - Subnormal positive parent cost diversity no longer loses the ratio to a zeroed average (scaling by `2^128`), while genuinely constant costs keep the fallback rule.

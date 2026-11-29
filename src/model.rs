@@ -317,8 +317,16 @@ fn guarded_decimal_round(value: f64, decimals: usize) -> Option<f64> {
 // f64::round_ties_even was stabilized after this crate's minimum Rust version.
 pub(crate) fn round_ties_even(value: f64) -> f64 {
     let floor = value.floor();
-    if value - floor == 0.5 && floor % 2.0 == 0.0 {
-        floor
+    if value - floor == 0.5 {
+        // Exact tie: pick the even neighbor. `floor + 1` also handles
+        // negative halves, where `f64::round` would go away from zero
+        // (-0.5 -> -1, -2.5 -> -3 instead of -0.0, -2.0).
+        let even = if floor % 2.0 == 0.0 {
+            floor
+        } else {
+            floor + 1.0
+        };
+        even.copysign(value)
     } else {
         value.round()
     }
@@ -1918,5 +1926,43 @@ mod v2_option_tests {
             ..base.clone()
         };
         assert!(proportional.validate().is_ok());
+    }
+}
+
+#[cfg(test)]
+mod round_ties_even_tests {
+    use super::round_ties_even;
+
+    #[test]
+    fn exact_halves_round_to_the_even_neighbor_on_both_sides_of_zero() {
+        // Positive halves (the historical, unchanged behavior).
+        assert_eq!(round_ties_even(0.5), 0.0);
+        assert_eq!(round_ties_even(1.5), 2.0);
+        assert_eq!(round_ties_even(2.5), 2.0);
+        assert_eq!(round_ties_even(3.5), 4.0);
+        assert_eq!(round_ties_even(10.5), 10.0);
+        // Negative halves must also go to the even neighbor, not away from
+        // zero like `f64::round`: -0.5 -> -0.0, -1.5 -> -2.0, -2.5 -> -2.0.
+        assert_eq!(round_ties_even(-0.5).to_bits(), (-0.0f64).to_bits());
+        assert_eq!(round_ties_even(-1.5), -2.0);
+        assert_eq!(round_ties_even(-2.5), -2.0);
+        assert_eq!(round_ties_even(-3.5), -4.0);
+        assert_eq!(round_ties_even(-10.5), -10.0);
+    }
+
+    #[test]
+    fn non_half_values_keep_round_half_away_from_zero() {
+        assert_eq!(round_ties_even(0.4), 0.0);
+        assert_eq!(round_ties_even(0.6), 1.0);
+        assert_eq!(round_ties_even(2.4), 2.0);
+        assert_eq!(round_ties_even(2.6), 3.0);
+        assert_eq!(round_ties_even(-0.4), 0.0);
+        assert_eq!(round_ties_even(-0.6), -1.0);
+        assert_eq!(round_ties_even(-2.4), -2.0);
+        assert_eq!(round_ties_even(-2.6), -3.0);
+        assert_eq!(round_ties_even(0.0), 0.0);
+        assert_eq!(round_ties_even(-0.0).to_bits(), (-0.0f64).to_bits());
+        assert_eq!(round_ties_even(7.0), 7.0);
+        assert_eq!(round_ties_even(-7.0), -7.0);
     }
 }
