@@ -24,8 +24,9 @@ is one-to-one for the default flow.
 **Guaranteed: default call semantics.** With the default `Options`, the Rust
 engine reproduces the Python reference's default behavior: the same default
 values (`population_size = 32`, `keep_elitism_percentage = 50`,
-`crossover_probability = 0.5` bounded by `[0.5, 1.0]`, `exit_criterion =
-AverageCost` with `max_attempt_no = 2`, `timeout = 600 s`,
+`crossover_probability = 0.5` with the diversity-adapted probabilities clamped to
+`[crossover_min_probability, crossover_max_probability] = [0.5, 1.0]`,
+`exit_criterion = AverageCost` with `max_attempt_no = 2`, `timeout = 600 s`,
 `constraint_penalty_weight = 1000.0`, and so on) and the same semantics for
 parent selection, crossover, mutation, diversity tracking, constraint
 handling, immigration/recovery, stopping, evaluation budgeting and caching.
@@ -97,7 +98,7 @@ Each item below is a deliberate, documented deviation of the native port.
    objective, while `RequestedRankingCost` tracks the current scalar ranking
    cost like Python and reports feasibility separately.
 5. **Scenario output.** The default violation aggregation is
-   `ScenarioViolationAggregation::Max`; for a penalized scalar Python wrapper
+   `ScenarioViolationAggregation::Maximum`; for a penalized scalar Python wrapper
    use `Sum` with the same penalty weight. An incomplete evaluation carries a
    separate ranking-surrogate field and never becomes a confirmed objective
    value. Physical budget accounting assumes the scenario evaluator performs

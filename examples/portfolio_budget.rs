@@ -6,7 +6,7 @@
 //! `PortfolioResult::ga_calls` / `cma_calls`, and `ga_calls + cma_calls` always
 //! equals the real number of calls made. Variables must be continuous and
 //! bounded (`step == None`). `PortfolioParams::default()` uses a plain
-//! `Options::default()` GA template; for the S1 stability configuration use
+//! `Options::default()` GA template; for the ready-made scheduler preset use
 //! `PortfolioParams::s1_preset` (see `examples/portfolio.rs`).
 //!
 //! Run with: `cargo run --release --example portfolio_budget`

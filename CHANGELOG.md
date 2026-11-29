@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 #### Native Rust port and parity with the Python reference
 
-- Native Rust reimplementation of the GAdapt library as a dependency-free crate (`src/`, `Cargo.toml`). Typed public API: `GA` (`new`, `try_new`, `constrained`, `with_scenarios`, `execute`), `Options` (61 public fields, mapped one-to-one to the Python configuration), `Variable`, `RunResult`, `GAError`, `ExitCriterion`, and the `GeneticFactory` / `GeneticHooks` extension model covering initialization, immigration, ranking, diversity, parent/offspring/gene selection, crossover, mutation, compensatory mutation, operator credit, and stopping.
+- Native Rust reimplementation of the GAdapt library as a dependency-free crate (`src/`, `Cargo.toml`). Typed public API: `GA` (`new`, `try_new`, `constrained`, `with_scenarios`, `execute`), `Options` (68 public fields), `Variable`, `RunResult`, `GAError`, `ExitCriterion`, and the `GeneticFactory` / `GeneticHooks` extension model covering initialization, immigration, ranking, diversity, parent/offspring/gene selection, crossover, mutation, compensatory mutation, operator credit, and stopping.
 - Strict accounting of physical objective calls: the evaluation budget (`max_evaluations`), timeout, cache, probes, failed attempts, and paired evaluations are charged exactly; replacement admission requires a started evaluation or a full cache hit.
 - Reliability options matching the Python reference: `reliability_mode`, `acceptable_cost`, `reliability_refresh_patience` / `reliability_refresh_percentage`, `reliability_restart_after_refreshes`, `stagnation_restart_patience`, `discrete_certification`, `cache_evaluations` (`src/model.rs`).
 - Scenario objective evaluation via `ScenarioObjective` / `GA::with_scenarios` with full, fixed, and adaptive early-stop orders, an exclusive per-scenario attempt counter, and `ScenarioViolationAggregation` (default max, opt-in sum).
@@ -81,6 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Documentation: runnable examples for the main public types (`Options`, `RunResult`, `ExitCriterion`, `Fitness`, `ConstraintMethod`, `FinalReevaluation`, `Variable`, `GAError`, `GA::add`/`GA::with_scenarios`, `PortfolioParams`/`PortfolioResult`/`PortfolioError`/`PortfolioParams::s1_preset`, `CmaState`, `VerifiedCallRateBandit`).
 - README sections (English) for building, the rustdoc workflow, evaluation budget, opt-in panic catching, and the opt-in stability portfolio.
 - `docs/PARITY.md` documents the parity contract with the original Python library and the remaining intentional differences.
+- The `rust` code blocks of `README.md` and `docs/GUIDE.md` are compiled and run as doctests (`#[cfg(doctest)]` `include_str!` includes in `src/lib.rs`; `cargo test --doc`), and the factual claims in the Markdown docs were audited against `src/` (`Options` has 68 public fields; `ScenarioViolationAggregation::Maximum`; rustdoc-coverage wording; hook-output validation timing).
 
 ### Testing
 

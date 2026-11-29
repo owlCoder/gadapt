@@ -66,6 +66,7 @@ let fr = FinalReevaluation {
     top_k: 8,                             // distinct final candidates re-evaluated (>= 1)
     samples: FinalReevaluationSamples::SplitReserve, // or Fixed(r): exactly r samples each
 };
+assert!(fr.reserve_fraction > 0.0 && fr.reserve_fraction < 1.0 && fr.top_k >= 1);
 ```
 
 **Contract** (both `GA` and `run_portfolio`):
@@ -109,14 +110,18 @@ historical sequential flow; `Some(0)` is rejected before any objective call.
 ```rust
 use gadapt::GA;
 
-let mut ga = GA::new_shared(|x: &[f64]| {
-    // expensive call, e.g. a simulator run
-    x.iter().map(|v| v * v).sum::<f64>()
-});
-ga.add(-5.0, 5.0, None)?;
-ga.options.max_evaluations = Some(1_024);
-ga.options.evaluation_threads = Some(4);
-let result = ga.execute()?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut ga = GA::new_shared(|x: &[f64]| {
+        // expensive call, e.g. a simulator run
+        x.iter().map(|v| v * v).sum::<f64>()
+    });
+    ga.add(-5.0, 5.0, None)?;
+    ga.options.max_evaluations = Some(1_024);
+    ga.options.evaluation_threads = Some(4);
+    let result = ga.execute()?;
+    assert_eq!(result.evaluation_threads_used, 4); // no fallback: shared objective, legacy policy
+    Ok(())
+}
 ```
 
 **Portfolio.** `run_portfolio_shared(&objective, &variables, &params)` with
@@ -154,12 +159,16 @@ sequentially.
 ```rust
 use gadapt::{ConstraintMethod, GA};
 
-// objective returns (value, violation); violation >= 0, zero only when feasible
-let mut ga = GA::constrained(|x: &[f64]| (x[0] * x[0], (1.0 - x[0]).max(0.0)));
-ga.add(-2.0, 3.0, None)?; // GA::constrained selects FeasibilityRules by default
-// ga.options.constraint_handling = Some(ConstraintMethod::Penalty); // or another method
-ga.options.max_evaluations = Some(1_000);
-let result = ga.execute()?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // objective returns (value, violation); violation >= 0, zero only when feasible
+    let mut ga = GA::constrained(|x: &[f64]| (x[0] * x[0], (1.0 - x[0]).max(0.0)));
+    ga.add(-2.0, 3.0, None)?; // GA::constrained selects FeasibilityRules by default
+    // ga.options.constraint_handling = Some(ConstraintMethod::Penalty); // or another method
+    ga.options.max_evaluations = Some(1_000);
+    let result = ga.execute()?;
+    assert!(result.objective_evaluations <= 1_000);
+    Ok(())
+}
 ```
 
 `ConstraintMethod` selects how violations combine with the objective for
@@ -173,8 +182,8 @@ no further call is made) — see the guarantees in section 2.
 
 ## 6. Minimal examples
 
-Each snippet below compiles against this crate (checked with `cargo build` in
-a scratch crate with a path dependency on this repository). Runnable versions
+Each snippet below is compiled and run by `cargo test --doc` (this guide is
+included as doctests from `src/lib.rs`). Runnable versions
 of some of them live in [`examples/`](../examples/).
 
 **1. Plain GA under an exact budget** (runnable: [`examples/rastrigin.rs`](../examples/rastrigin.rs)):
@@ -296,13 +305,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (0..5).map(|_| Variable::new(-5.0, 5.0, None).unwrap()).collect();
     let params = PortfolioParams {
         seed: 7,
-        max_evaluations: 2_000,
+        max_evaluations: 1_024,
+        chunk: 64,  // small slices, so CMA generations are batched early
+        warm: 32,   // short round-robin warm-up (the first 2 * warm calls alternate arms)
         evaluation_threads: Some(4),
         ..PortfolioParams::default()
     };
     let result = run_portfolio_shared(&objective, &variables, &params)?;
     assert_eq!(result.evaluation_threads_used, 4); // bit-identical result for any n
-    assert!(result.evaluations <= 2_000);
+    assert!(result.evaluations <= 1_024);
     Ok(())
 }
 ```
@@ -328,8 +339,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 - [README.md](../README.md): quick start, guarantees, the full opt-in options
   table, the stability portfolio, and the runnable examples table.
-- The rustdoc (`cargo doc --no-deps --open`): every public item with defaults,
-  `# Errors` / `# Panics` sections, and doctests; crate overview at the top of
+- The rustdoc (`cargo doc --no-deps --open`): every public item documented
+  (defaults, `# Errors` / `# Panics` where applicable), runnable doctests on the
+  main types and entry points, plus the doctests of [README.md](../README.md)
+  and of this guide; crate overview at the top of
   [src/lib.rs](../src/lib.rs).
 - [PARITY.md](PARITY.md): the native-vs-Python contract and the
   intentional differences.

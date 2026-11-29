@@ -58,7 +58,7 @@
 //! objectives ([`Options::evaluation_threads`] with [`GA::new_shared`] /
 //! [`GA::try_new_shared`], and in the portfolio [`run_portfolio_shared`] with
 //! [`PortfolioParams::evaluation_threads`], see the guarantees below); and the
-//! S1 stability portfolio preset ([`PortfolioParams::s1_preset`]).
+//! ready-made portfolio scheduler preset ([`PortfolioParams::s1_preset`]).
 //!
 //! # Guarantees
 //!
@@ -154,3 +154,13 @@ pub use scenario::{
     ScenarioAssessment, ScenarioCounts, ScenarioMode, ScenarioObjective, ScenarioOutcome,
     ScenarioRunSummary, ScenarioViolationAggregation,
 };
+
+// The Markdown documentation is compiled and run as doctests: every `rust`
+// code block in README.md and docs/GUIDE.md is executed by `cargo test --doc`.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;
+
+#[cfg(doctest)]
+#[doc = include_str!("../docs/GUIDE.md")]
+pub struct GuideDoctests;

@@ -56,12 +56,12 @@ Alternative objective shapes, all on the same `GA` type:
 - **Fallible** — `GA::try_new(|xs| -> Result<Fitness, String> { ... })`; callback errors and nonfinite evaluations are charged to the budget and rejected as invalid.
 - **Scenario suites** — `GA::with_scenarios` with a finite `ScenarioObjective` and an independent physical call counter.
 
-Every public item (`GA`, `Options`, `RunResult`, the policy enums, `cma`, `portfolio`, the scenario and credit adapters, `Rng`, the hook traits) has rustdoc with defaults, `# Errors`/`# Panics` sections, and doctests; build it with `cargo doc --no-deps --open`. The crate-level overview (module map, opt-in options, guarantees, MSRV) is at the top of [src/lib.rs](src/lib.rs).
+Every public item (`GA`, `Options`, `RunResult`, the policy enums, `cma`, `portfolio`, the scenario and credit adapters, `Rng`, the hook traits) has rustdoc (defaults, and `# Errors`/`# Panics` sections where applicable); the main types and entry points carry runnable doctests, and the `rust` code blocks in this file and in [docs/GUIDE.md](docs/GUIDE.md) are compiled and run by `cargo test --doc`. Build the docs with `cargo doc --no-deps --open`. The crate-level overview (module map, opt-in options, guarantees, MSRV) is at the top of [src/lib.rs](src/lib.rs).
 
 ## Features
 
 - Bounded real-valued and step-quantized decision variables, with explicit grid precision (`GridPrecision::DecimalPlaces(n)`, `Variable::precision`, `GA::add_with_precision`).
-- Population with selection (roulette, tournament, random, top-to-bottom), elitism, blending/uniform/differential crossover, and normal/random/mixed/extreme mutation.
+- Population with selection (roulette, tournament, random, top-to-bottom), elitism, blending/uniform/differential crossover, and the random/normal/mixed/fixed-normal/cost-diversity-normal/extreme-pointed mutations.
 - Diversity tracking (columnar and cost metrics); mutation amount and intensity respond to population diversity.
 - Constraint handling: penalty, adaptive penalty, feasibility rules, epsilon ranking.
 - Controlled and adaptive immigration; optional stagnation-based restart retaining the verified incumbent.
@@ -88,10 +88,10 @@ All examples are runnable with `cargo run --example <name>`:
 | Example | What it shows | Command |
 | --- | --- | --- |
 | [rastrigin.rs](examples/rastrigin.rs) | 10-D Rastrigin under an exact evaluation budget — the quick start above | `cargo run --example rastrigin` |
-| [constrained_design.rs](examples/constrained_design.rs) | `GA::constrained` with `(objective, violation)` and feasibility-rules vs penalty ranking | `cargo run --example constrained_design` |
-| [early_stopping.rs](examples/early_stopping.rs) | `RequestedCost` target, external exit callback, wall-clock timeout, and reading `RunResult::termination_reason` | `cargo run --example early_stopping` |
-| [reproducible_run.rs](examples/reproducible_run.rs) | Same seed reproduces the same call sequence and result; logging the configuration | `cargo run --example reproducible_run` |
-| [orpd_tap_levels.rs](examples/orpd_tap_levels.rs) | Discrete control grids (transformer taps, generator set-points) modeled as step-quantized variables | `cargo run --example orpd_tap_levels` |
+| [constrained_design.rs](examples/constrained_design.rs) | `GA::constrained` with `(objective, violation)` and feasibility-rules vs penalty ranking | `cargo run --release --example constrained_design` |
+| [early_stopping.rs](examples/early_stopping.rs) | `RequestedCost` target, external exit callback, wall-clock timeout, and reading `RunResult::termination_reason` | `cargo run --release --example early_stopping` |
+| [reproducible_run.rs](examples/reproducible_run.rs) | Same seed reproduces the same call sequence and result; logging the configuration | `cargo run --release --example reproducible_run` |
+| [orpd_tap_levels.rs](examples/orpd_tap_levels.rs) | Discrete control grids (transformer taps, generator set-points) modeled as step-quantized variables | `cargo run --release --example orpd_tap_levels` |
 | [portfolio.rs](examples/portfolio.rs) | Opt-in stability portfolio on a rotated Rastrigin-like objective with the `PortfolioParams::s1_preset` scheduler preset | `cargo run --example portfolio` |
 | [portfolio_budget.rs](examples/portfolio_budget.rs) | The two-arm portfolio under one exact shared budget, with the `ga_calls`/`cma_calls` split | `cargo run --release --example portfolio_budget` |
 | [noisy_objective.rs](examples/noisy_objective.rs) | Noisy objective under one exact budget: plain GA vs GA and portfolio with opt-in `final_reevaluation`, with the true (noise-free) value of each returned point | `cargo run --release --example noisy_objective` |
@@ -138,7 +138,7 @@ The default configuration is the historical behavior; every public field of `Opt
 | `min_std_dev_decay_generations` | Decay of the normal-mutation std-dev bounds | `None` |
 | `max_mutated_candidates` / `max_mutated_variables` | Caps on mutated offspring per generation / mutated genes per offspring | `None` / `None` |
 
-Custom operator pipelines are configured through `mutation_operators`, the selection/sampling policies, and the `GeneticHooks` / `GeneticFactory` extension model; hook outputs must respect genome length, bounds, and the effective grid of each variable, otherwise `GAError::Configuration` is returned before any objective call.
+Custom operator pipelines are configured through `mutation_operators`, the selection/sampling policies, and the `GeneticHooks` / `GeneticFactory` extension model; hook outputs must respect genome length, bounds, and the effective grid of each variable, otherwise the run aborts with `GAError::Configuration` (a hook used during initialization is rejected before any objective call).
 
 ## Stability portfolio (opt-in)
 
@@ -176,6 +176,8 @@ RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps
 # MSRV, on the official image:
 # docker run --rm -v "$PWD":/work -w /work rust:1.70.0 cargo test --locked --all-targets
 ```
+
+The `rust` code blocks in `README.md` and `docs/GUIDE.md` are real doctests: `src/lib.rs` includes both files via `#[cfg(doctest)] #[doc = include_str!(...)]`, so `cargo test --locked --doc` compiles and runs them.
 
 - **CI**: format + clippy + tests (debug/release/doc/rustdoc) on ubuntu, macOS and Windows; a dedicated MSRV 1.70.0 job.
 - **Hash tests run only on Linux**: the bit-level trace hash tests (`src/v2_trace.rs`, `src/engine.rs`) record FNV-1a hashes of the exact objective-call sequence using glibc's libm; on macOS/Windows they are marked `ignore` (`#[cfg_attr(not(target_os = "linux"), ignore)]`) because libm can differ in the last bit of `ln`/`cos`/`exp`.
