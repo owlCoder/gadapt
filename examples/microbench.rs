@@ -1,4 +1,12 @@
 //! Local throughput measurement with a deterministic, cheap Rust objective.
+//!
+//! Run with: `cargo run --release --example microbench`
+//!
+//! Optional arguments: `cargo run --release --example microbench -- <reps> [--raw]`.
+//! `<reps>` (default `7`) is the number of timed repetitions per workload and seed —
+//! the median time is reported — and `--raw` prints one CSV row per repetition with
+//! the individual elapsed time instead. The `checksum` column is identical across
+//! repetitions and profiles: it fingerprints the deterministic result, not the timing.
 use gadapt::{ExitCriterion, GA};
 use std::hint::black_box;
 use std::time::Instant;

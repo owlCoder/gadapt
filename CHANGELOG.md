@@ -84,6 +84,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - README sections (English) for building, the rustdoc workflow, evaluation budget, opt-in panic catching, and the opt-in stability portfolio.
 - `docs/PARITY.md` documents the parity contract with the original Python library and the remaining intentional differences.
 - The `rust` code blocks of `README.md` and `docs/GUIDE.md` are compiled and run as doctests (`#[cfg(doctest)]` `include_str!` includes in `src/lib.rs`; `cargo test --doc`), and the factual claims in the Markdown docs were audited against `src/` (`Options` has 68 public fields; `ScenarioViolationAggregation::Maximum`; rustdoc-coverage wording; hook-output validation timing).
+- The `examples/microbench.rs` doc comment documents its optional CLI arguments: `cargo run --release --example microbench -- <reps> [--raw]` (`<reps>` timed repetitions per workload and seed, default `7`, median reported; `--raw` prints one CSV row per repetition). All 11 examples were run in Docker (`cargo run --locked --release --example <name>`, each twice) and their printed output was checked against their doc comments, `README.md`, and `docs/GUIDE.md`; no other documentation mismatch was found.
 
 ### Testing
 
