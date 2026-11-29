@@ -952,8 +952,10 @@ pub struct Options {
     /// Force mutation when both crossover parents are identical (default
     /// `true`).
     pub must_mutate_for_same_parents: bool,
-    /// Retry crossover/mutation up to `max_attempt_no` times to admit only
-    /// unique individuals (default `false`).
+    /// Admit only unique offspring: crossover/mutation is retried a fixed
+    /// number of times per parent pair (15 attempts during mating, 10 in the
+    /// mutation loop) before a duplicate fallback; the retry count is not
+    /// configurable and is not `max_attempt_no` (default `false`).
     pub ensure_unique_individuals: bool,
     /// If enabled, treat a fully discrete variable set as unique-by-default.
     /// Set false to disable auto uniqueness while preserving explicit `ensure_unique_individuals`.
@@ -987,8 +989,14 @@ pub struct Options {
     pub adaptive_immigration_diversity_threshold: f64,
     /// Exit criterion (default [`ExitCriterion::AverageCost`]).
     pub exit_criterion: ExitCriterion,
-    /// Maximum attempts to produce an admissible offspring per parent pair
-    /// before a duplicate fallback (default `2`); must be in `1..=65536`.
+    /// Stagnation patience of the [`ExitCriterion::AverageCost`] /
+    /// [`ExitCriterion::MinimumCost`] exit criteria (default `2`; must be in
+    /// `1..=65536`): in non-reliability mode the run terminates with
+    /// [`Termination::Stagnation`] after this many consecutive generations
+    /// without improvement of the average/minimum cost. It does not limit the
+    /// offspring-uniqueness retries of [`Options::ensure_unique_individuals`]
+    /// (fixed at 15 mating / 10 mutation attempts) — as in the Python
+    /// reference, where the parameter is only read by the exit checkers.
     pub max_attempt_no: usize,
     /// Maximum number of evolutionary generations after initialization.
     /// Zero evaluates the initial population and stops before mating.
