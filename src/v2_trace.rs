@@ -1,8 +1,11 @@
-//! Seeded call-sequence trace regression for the ablation library options.
+//! Seeded call-sequence trace regression for the opt-in mutation-mixture options
+//! (`mixed_random_share`, `cost_diversity_metric`, `gene_count_bound`,
+//! `columnar_selection_random`).
 //!
 //! Hashes the full sequence of objective calls (x vectors + results) plus
 //! the run summary for a fixed set of tasks. The expected constants were
-//! recorded on the base commit `a62bc94` before any V2 option was added;
+//! recorded on 26 Nov 2026, before any of these options was added (the commit
+//! `a62bc94` named in the test predates this repository's published history);
 //! the default `Options` flow must stay bit-identical.
 //!
 //! Set `GADAPT_V2_TRACE_RECORD=1` to print the hashes instead of asserting.
@@ -209,8 +212,9 @@ fn run_trace(task: &Task) -> (u64, usize, usize) {
 )]
 fn v2_default_call_trace_hashes_match_base_commit_a62bc94() {
     // Expected values recorded with GADAPT_V2_TRACE_RECORD=1 on the base
-    // commit a62bc94 (26. 11. 2026), before any ablation option was added
-    // (only this test file existed; no library behavior was changed).
+    // commit a62bc94 (26 Nov 2026, before this repository's published history),
+    // before any mutation-mixture option was added (only this test file
+    // existed; no library behavior was changed).
     let expected: [(&str, u64, usize); 5] = [
         ("sphere_d2_default", 0x3aab50c9c25cba0f, 600),
         ("rastrigin_d5_default", 0xcb005fc617f9b83b, 900),

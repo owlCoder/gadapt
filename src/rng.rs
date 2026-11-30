@@ -53,7 +53,7 @@ impl Rng {
         (product >> 64) as usize
     }
     /// Draw `true` with probability `probability` (a single `unit() < probability`
-    /// comparison; `p <= 0.0` is always false and `p >= 1.0` always true).
+    /// comparison; `p <= 0.0` and NaN are always false, `p >= 1.0` always true).
     pub fn bool(&mut self, probability: f64) -> bool {
         self.unit() < probability
     }

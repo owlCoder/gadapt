@@ -160,7 +160,7 @@ python parity/verify_python_parity.py --fetch-reference --reference-remote <remo
 
 The script extracts the frozen Python commit into a temporary directory, runs the 234 original tests and 150 differential cases (12 of them compare parent diversity with an exact rational ratio; six subnormal inputs intentionally deviate from Python's floating-point error, six scaled inputs match the source). The report contains tool versions, source hashes, and full outputs; an existing report is not overwritten. `--fetch-reference` allows downloading the commit if it is not available locally. Python is needed only for this check — the library itself never touches Python.
 
-The default Rust flow is **bit-identical** to the recorded baseline: test `v2_trace::v2_default_call_trace_hashes_match_base_commit_a62bc94` ([src/v2_trace.rs](src/v2_trace.rs)) hashes (FNV-1a 64 over the bits) the full sequence of objective calls and results for five tasks and matches constants recorded on base commit `a62bc94`; opt-in variants diverge from the default trace by design. The parity contract and the intentional numerical differences are in [docs/PARITY.md](docs/PARITY.md).
+The default Rust flow is **bit-identical** to the recorded baseline: test `v2_trace::v2_default_call_trace_hashes_match_base_commit_a62bc94` ([src/v2_trace.rs](src/v2_trace.rs)) hashes (FNV-1a 64 over the bits) the full sequence of objective calls and results for five tasks and matches constants recorded before the opt-in mutation-mixture options were added (the commit named in the test predates this repository's published history); opt-in variants diverge from the default trace by design. The parity contract and the intentional numerical differences are in [docs/PARITY.md](docs/PARITY.md).
 
 ## Development
 
