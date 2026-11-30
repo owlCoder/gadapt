@@ -1105,7 +1105,11 @@ pub struct Options {
     /// finite when set.
     pub acceptable_cost: Option<f64>,
     /// Cache repeated objective calls at identical points (default `false`);
-    /// cache hits are not charged to `max_evaluations`.
+    /// cache hits are not charged to `max_evaluations`. Cache keys are the raw
+    /// `f64` bit patterns of the point, so `+0.0` and `-0.0` are two distinct
+    /// entries (as in the Python reference, whose cache key preserves signed zero
+    /// via `float.hex()`); the uniqueness check inside a generation
+    /// (`ensure_unique_individuals`) treats them as the same point.
     ///
     /// Combined with [`ExitCriterion::Evaluations`], `timeout = None` and no finite
     /// `number_of_generations`, a run whose requests are all cache hits would never

@@ -119,6 +119,10 @@ Each item below is a deliberate, documented deviation of the native port.
    cache on via cache hits, with the cache off when a generation attempts no
    evaluation at all (e.g. `keep_elitism_percentage = 100` with zero immigration,
    where no offspring is produced), which would otherwise never spend the budget.
+   Cache keys are the raw `f64` bit patterns on both sides, so `+0.0` and `-0.0`
+   are distinct cache entries (the Python reliability cache keys floats by
+   `float.hex()`, which preserves signed zero); the duplicate-admission check
+   inside a generation treats them as the same point.
 8. **Mutation quota.** When `max_mutated_candidates` is `None`, the maximum number of
    mutated offspring per generation is
    `min(round(population_size * 0.5 * population_mutation_fraction), round(population_size * keep_elitism_percentage / 100) - immigration_number - 1)`
