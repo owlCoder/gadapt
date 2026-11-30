@@ -76,15 +76,22 @@ pub struct ScenarioRunSummary {
     /// Cumulative call index at which the first verified-feasible candidate
     /// completed, if any.
     pub first_verified_feasible_call: Option<usize>,
-    /// Candidates measured over the complete suite.
+    /// Candidates measured over the complete suite (feasible or measured
+    /// infeasible alike).
     pub complete_candidates: usize,
     /// Complete candidates with zero violation in every scenario.
     pub verified_feasible_candidates: usize,
-    /// Candidates screened out by a measured infeasible scenario before the
-    /// suite was fully measured.
+    /// Candidates whose suite did not complete but that have a measured
+    /// infeasible scenario. In [`ScenarioMode::StopFixed`] /
+    /// [`ScenarioMode::StopAdaptive`] these are screened at the first measured
+    /// infeasible scenario, before the rest of the suite is measured; in
+    /// [`ScenarioMode::Full`] the whole suite is always paid for, so this
+    /// counts candidates that additionally ended with an unknown outcome (or
+    /// an external stop) — fully measured, but not a complete evaluation.
     pub screened_infeasible_candidates: usize,
-    /// Candidates with an unclassified (unknown) outcome and no measured
-    /// infeasibility.
+    /// Candidates whose suite did not complete and that have no measured
+    /// infeasibility (all measured violations zero, at least one unknown
+    /// outcome or an external stop).
     pub unknown_candidates: usize,
     /// Scenario evaluations never started because screening or budget stopped
     /// the candidate early.

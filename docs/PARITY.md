@@ -101,7 +101,13 @@ Each item below is a deliberate, documented deviation of the native port.
    `ScenarioViolationAggregation::Maximum`; for a penalized scalar Python wrapper
    use `Sum` with the same penalty weight. An incomplete evaluation carries a
    separate ranking-surrogate field and never becomes a confirmed objective
-   value. Physical budget accounting assumes the scenario evaluator performs
+   value. The counter split also differs in `Full` mode: the Python wrapper
+   sets its screened-infeasible verdict only when the mode actually stops
+   early, so a candidate with both a measured infeasibility and an unknown
+   outcome is counted as numerically unknown there
+   (`incomplete_numerically_unknown`), while the native summary counts it as
+   `screened_infeasible_candidates`. Physical budget accounting assumes the
+   scenario evaluator performs
    at most one synchronous attempt per scenario behind an exclusive counter;
    violating that contract stops the run as soon as it is detected.
 6. **Budget and probe semantics.** By default the two legacy boundary probes

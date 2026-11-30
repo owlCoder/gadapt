@@ -283,6 +283,46 @@ fn standalone_screening_preserves_observed_and_unobserved_source_entries() {
 }
 
 #[test]
+fn full_mode_counts_infeasible_plus_unknown_as_screened_not_unknown() {
+    // Documented counter semantics: in Full mode the whole suite is always
+    // paid for, so a candidate with a measured infeasibility and an unknown
+    // outcome is not "screened" (nothing was skipped) but is also not
+    // complete; it lands in screened_infeasible_candidates, not in
+    // unknown_candidates.
+    let calls = Cell::new(0);
+    let mut source = ScenarioObjective::new(
+        vec!["a".into(), "b".into()],
+        4,
+        ScenarioMode::Full,
+        |_, scenario| {
+            calls.set(calls.get() + 1);
+            if scenario == "a" {
+                ScenarioOutcome::Measured {
+                    objective: 1.0,
+                    violation: 0.5,
+                }
+            } else {
+                ScenarioOutcome::Unknown
+            }
+        },
+        || calls.get(),
+    )
+    .unwrap();
+    let assessment = source.evaluate_candidate(&[0.0]).unwrap().unwrap();
+    assert_eq!(assessment.actual_calls, 2);
+    assert_eq!(
+        assessment.status,
+        gadapt::PhysicalStatus::MeasuredInfeasible
+    );
+    let summary = source.summary();
+    assert_eq!(summary.actual_calls, 2);
+    assert_eq!(summary.complete_candidates, 0);
+    assert_eq!(summary.screened_infeasible_candidates, 1);
+    assert_eq!(summary.unknown_candidates, 0);
+    assert_eq!(summary.unobserved_scenarios, 0);
+}
+
+#[test]
 fn custom_hooks_distinguish_screening_surrogates_from_complete_and_cached_objectives() {
     struct Inspect<'a> {
         initial: usize,
