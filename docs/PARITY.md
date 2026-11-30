@@ -130,9 +130,15 @@ Each item below is a deliberate, documented deviation of the native port.
    reference. The bound is `round(pop * pct / 100) - immigration - 1`, not
    `Options::keep_count()` (the elite count used for survival,
    `pop - round(pop * (1 - pct/100))`). Consequently, odd population sizes
-   combined with immigration can make the quota 0, so no offspring is mutated
-   in that run — identical in Python, where the same degenerate quota is
-   accepted silently. The per-offspring gene cap (`max_mutated_variables`,
+   combined with immigration can make the quota 0 (`max_mutated_candidates =
+   Some(0)` sets it explicitly). At quota 0 the composed offspring selectors
+   (`ParentDiversity`/`Mixed`) mutate nothing, while the single parent
+   selectors (`ParentStructuralDiversity`/`ParentCostDiversity`) still
+   force-mutate offspring of identical parents under
+   `must_mutate_for_same_parents` — the same selector-dependent rule as in
+   Python (its composed selector returns an empty list at quota 0; its single
+   parent-diversity selectors keep the identical-parents list), where the same
+   degenerate quota is accepted silently. The per-offspring gene cap (`max_mutated_variables`,
    Python's `number_of_mutation_decision_variables`) is likewise not a hard
    bound in the duplicate-repair path of `ensure_unique_individuals`: both
    implementations replace it there with the repair limit (`attempt - 5` in

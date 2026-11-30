@@ -990,11 +990,20 @@ pub struct Options {
     /// (round-half-to-even, saturating at 0) — the same formula as the Python
     /// reference, which bounds the quota by the elitist count
     /// `round(population_size * keep_elitism_percentage / 100)`, not by the
-    /// crate-internal elite count `Options::keep_count()`. For odd population sizes combined with
-    /// immigration the quota can therefore be 0, in which case no offspring is
-    /// mutated in the whole run — except offspring of identical parents, which the
-    /// parent-based offspring selectors still force-mutate (see
-    /// [`Options::must_mutate_for_same_parents`]).
+    /// crate-internal elite count `Options::keep_count()`). For odd population sizes combined with
+    /// immigration the quota can therefore be 0 (`Some(0)` sets it to 0
+    /// explicitly). At quota 0 the composed selectors
+    /// [`OffspringMutationSelection::ParentDiversity`] and
+    /// [`OffspringMutationSelection::Mixed`] mutate no offspring at all in the
+    /// whole run, while the single parent selectors
+    /// [`OffspringMutationSelection::ParentStructuralDiversity`] and
+    /// [`OffspringMutationSelection::ParentCostDiversity`] still force-mutate
+    /// offspring of identical parents when
+    /// [`Options::must_mutate_for_same_parents`] is set;
+    /// [`OffspringMutationSelection::Random`] never force-mutates. The Python
+    /// reference has the same selector-dependent split: its composed selector
+    /// returns an empty selection at quota 0, while its single parent-diversity
+    /// selectors keep the identical-parents list.
     pub max_mutated_candidates: Option<usize>,
     /// Cap on the number of mutated genes per offspring (default `None` = no
     /// explicit cap); paired and true-call credit force `Some(1)`. Under the

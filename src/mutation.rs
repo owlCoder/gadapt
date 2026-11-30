@@ -823,6 +823,26 @@ mod composed_population_tests {
             [true, true]
         );
 
+        // An explicit Some(0) cap has the same selector-dependent meaning:
+        // a hard 0 for the composed selectors, but the single parent
+        // selectors still force-mutate identical-parent offspring.
+        let zero_cap = Options {
+            max_mutated_candidates: Some(0),
+            ..options.clone()
+        };
+        assert_eq!(
+            context(&zero_cap).select_offspring(&children, &mut Rng::new(5)),
+            [false, false]
+        );
+        let zero_cap_single = Options {
+            offspring_mutation_selection: OffspringMutationSelection::ParentCostDiversity,
+            ..zero_cap
+        };
+        assert_eq!(
+            context(&zero_cap_single).select_offspring(&children, &mut Rng::new(5)),
+            [true, true]
+        );
+
         let random = Options {
             offspring_mutation_selection: OffspringMutationSelection::Random,
             ..options
