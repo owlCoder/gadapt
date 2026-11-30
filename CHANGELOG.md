@@ -115,6 +115,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Testing
 
+- `tests/parallel_fuzz.rs`: randomized equivalence test of the opt-in parallel batch path — a few hundred configurations weighted toward duplicate-heavy runs (evaluation cache, coarse grids, plateau objectives, no mutation, budgets ending inside a generation) must give a bit-identical `RunResult` and the same number of objective calls for 2 and 4 threads as the sequential flow. It includes the generator cases that exposed the provisional-duplicate budget bug fixed above; `GADAPT_PARALLEL_FUZZ_CASES` widens the random part for local soak runs.
 - `tests/robustness_api.rs`: 27 integration tests over the public API — exact budget consumption (including `Some(0)` rejection and `ExitCriterion::Evaluations` spending exactly B in both budget-semantics modes), bit-per-seed determinism in-process, NaN/±inf/error/panic objectives charged without exceeding the budget, domain edges (fixed variables, discrete grids, ranges wider than `f64`), and the same guarantees for `run_portfolio`.
 - `tests/objective_panic_opt_in.rs`: 11 tests for the opt-in panic catching — typed error with message and charged evaluations, propagation when disabled, panic at the first call / mid-run / in reliability mode, with and without probes, determinism before the panic.
 - Portfolio tests `tests/portfolio.rs` and `tests/portfolio_edge.rs`, including a bit-identical best-so-far trace against a recorded reference trace on the unit cube.
