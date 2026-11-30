@@ -586,10 +586,13 @@ fn apply_cma_result(
     x: &[f64],
 ) {
     cma.calls += 1;
-    if f < cma.best {
+    // A non-finite observation is a failure, never "best" (the same rule as
+    // `Rec::call` below and `cma::fail_key`): a `-inf` must not become the arm or
+    // shared best and later seed a `from_best` / `seed_ga` restart.
+    if f.is_finite() && f < cma.best {
         cma.best = f;
     }
-    if f < shared.best {
+    if f.is_finite() && f < shared.best {
         shared.best = f;
         shared.point = Some(y.to_vec());
     }
@@ -1041,7 +1044,8 @@ impl<F: FnMut(&[f64]) -> f64> Scheduler<'_, F> {
                 };
                 let f = (self.objective)(&x);
                 self.ga.calls += 1;
-                if f < self.ga.best {
+                // Non-finite = failure, never best (same rule as `Rec::call` and `cma::fail_key`).
+                if f.is_finite() && f < self.ga.best {
                     self.ga.best = f;
                 }
                 {
@@ -1054,7 +1058,7 @@ impl<F: FnMut(&[f64]) -> f64> Scheduler<'_, F> {
                             .zip(&x)
                             .map(|(v, xi)| (xi - v.min) / (v.max - v.min)),
                     );
-                    if f < self.shared.best {
+                    if f.is_finite() && f < self.shared.best {
                         self.shared.best = f;
                         self.shared.point = Some(y.clone());
                     }
@@ -1550,9 +1554,10 @@ where
 
 /// Opt-in final re-evaluation over all points seen during the run (final re-evaluation
 /// semantics): sort the archive by the observed objective value, take the `top_k`
-/// distinct points (distinct in unit-cube coordinates), re-evaluate each through the
-/// objective — every call charged via `rec`, whose total is capped at
-/// `params.max_evaluations` — and return the smallest-mean point as the
+/// distinct points (distinct in unit-cube coordinates; entries with a non-finite
+/// observed value are skipped — they are failures, never candidates), re-evaluate
+/// each through the objective — every call charged via `rec`, whose total is capped
+/// at `params.max_evaluations` — and return the smallest-mean point as the
 /// winner `(index, mean, domain point)`. With `threads > 1` and a shared
 /// objective (`batch` = `Some`), the planned calls are evaluated in one
 /// parallel batch over domain points with fixed slots, applied on the calling
@@ -1572,7 +1577,13 @@ fn portfolio_final_reevaluation<F: FnMut(&[f64]) -> f64>(
 ) -> (FinalReevaluationReport, Option<(usize, f64, Vec<f64>)>) {
     archive.sort_by(|a, b| a.2.total_cmp(&b.2));
     let mut cands: Vec<(Vec<f64>, Vec<f64>)> = Vec::with_capacity(cfg.top_k);
-    for (x, y, _f) in &archive {
+    for (x, y, f) in &archive {
+        // Non-finite observations (`-inf`, NaN of either sign) are failures, never
+        // re-evaluation candidates: under `total_cmp` they sort before every finite
+        // value and could win the whole reserve. Same rule as `Rec::call`/`cma::fail_key`.
+        if !f.is_finite() {
+            continue;
+        }
         if cands.iter().any(|(_, cy)| cy == y) {
             continue;
         }

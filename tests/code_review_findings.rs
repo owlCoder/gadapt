@@ -1,8 +1,8 @@
-//! Regression tests for the verified findings of the two independent code
-//! reviews of the public API (see the review reports kept outside this
-//! repository): the `ExitCriterion::Evaluations` + `cache_evaluations`
-//! termination, and the remaining items are covered by unit tests next to
-//! the code (`src/model.rs`, `src/diversity.rs`, `src/mutation.rs`).
+//! Regression tests for the verified findings of the independent code reviews
+//! of the public API (see the review reports kept outside this repository): the
+//! `ExitCriterion::Evaluations` + `cache_evaluations` termination, the portfolio
+//! validation/non-finite findings, and the remaining items are covered by unit
+//! tests next to the code (`src/model.rs`, `src/diversity.rs`, `src/mutation.rs`).
 
 use gadapt::{
     ExitCriterion, FinalReevaluation, FinalReevaluationSamples, PortfolioError, PortfolioParams,
@@ -342,4 +342,102 @@ fn portfolio_validates_ga_options_against_the_search_budget() {
         other => panic!("expected Err(PortfolioError::Configuration), got {other:?}"),
     }
     assert_eq!(calls, 0, "rejection must happen before any objective call");
+}
+
+
+/// The portfolio final re-evaluation ranks the archive of all seen points by the
+/// *observed* value with `f64::total_cmp`, under which `-inf` and negative-NaN sort
+/// before every finite value. Non-finite observations are failures and must never be
+/// selected as re-evaluation candidates: the sign of one non-finite observation must
+/// not change the returned winner.
+#[test]
+fn portfolio_final_reevaluation_never_selects_non_finite_observations() {
+    let run = |poison: f64| {
+        let mut calls = 0usize;
+        let mut objective = |x: &[f64]| {
+            calls += 1;
+            if calls == 1 {
+                return poison;
+            }
+            x.iter().map(|v| (v - 0.5).powi(2)).sum::<f64>()
+        };
+        let params = PortfolioParams {
+            seed: 23,
+            max_evaluations: 1_000,
+            final_reevaluation: Some(FinalReevaluation {
+                reserve_fraction: 0.2, // reserve = 200
+                top_k: 1,
+                samples: FinalReevaluationSamples::SplitReserve,
+            }),
+            ..PortfolioParams::default()
+        };
+        let vars = [
+            Variable::new(0.0, 1.0, None).unwrap(),
+            Variable::new(0.0, 1.0, None).unwrap(),
+        ];
+        gadapt::run_portfolio(&mut objective, &vars, &params).unwrap()
+    };
+    let r_neg_inf = run(f64::NEG_INFINITY);
+    let r_neg_nan = run(-f64::NAN);
+    let r_pos_inf = run(f64::INFINITY);
+    for r in [&r_neg_inf, &r_neg_nan, &r_pos_inf] {
+        let rep = r.final_reevaluation.as_ref().expect("report present");
+        assert_eq!(rep.candidates, 1);
+        assert_eq!(rep.samples_per_candidate, vec![200]);
+        assert!(
+            rep.winner_mean.is_some_and(|m| m.is_finite()),
+            "winner mean must be finite: {rep:?}"
+        );
+        assert!(r.best.is_finite());
+        assert!(
+            r.best < 0.01,
+            "the poisoned point must not win the reserve: best={}",
+            r.best
+        );
+    }
+    // The sign of the single non-finite observation must not matter.
+    assert_eq!(r_neg_inf.best, r_pos_inf.best);
+    assert_eq!(r_neg_inf.best_point, r_pos_inf.best_point);
+    assert_eq!(r_neg_nan.best, r_pos_inf.best);
+    assert_eq!(r_neg_nan.best_point, r_pos_inf.best_point);
+}
+
+/// A `-inf` observation must not become the GA/CMA/shared best (it is a failure, the
+/// same rule as `Rec::call` and the CMA fitness key), so `from_best` CMA restarts and
+/// `seed_ga` GA restarts are not seeded with the poisoned point: the sign of one
+/// non-finite observation must not change the run.
+#[test]
+fn portfolio_arm_best_ignores_non_finite_observations() {
+    let run = |poison: f64| {
+        let mut calls = 0usize;
+        let mut objective = |x: &[f64]| {
+            calls += 1;
+            if calls == 1 {
+                return poison;
+            }
+            x.iter().map(|v| (v - 0.5).powi(2)).sum::<f64>()
+        };
+        let params = PortfolioParams {
+            seed: 31,
+            max_evaluations: 1_500,
+            from_best: true,
+            seed_ga: true,
+            ..PortfolioParams::default()
+        };
+        let vars = [
+            Variable::new(0.0, 1.0, None).unwrap(),
+            Variable::new(0.0, 1.0, None).unwrap(),
+        ];
+        gadapt::run_portfolio(&mut objective, &vars, &params).unwrap()
+    };
+    let r_neg_inf = run(f64::NEG_INFINITY);
+    let r_neg_nan = run(-f64::NAN);
+    let r_pos_inf = run(f64::INFINITY);
+    assert!(r_neg_inf.best.is_finite());
+    assert_eq!(r_neg_inf.best, r_pos_inf.best);
+    assert_eq!(r_neg_inf.best_point, r_pos_inf.best_point);
+    assert_eq!(r_neg_inf.best_trace, r_pos_inf.best_trace);
+    assert_eq!(r_neg_nan.best, r_pos_inf.best);
+    assert_eq!(r_neg_nan.best_point, r_pos_inf.best_point);
+    assert_eq!(r_neg_nan.best_trace, r_pos_inf.best_trace);
 }

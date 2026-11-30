@@ -657,9 +657,21 @@ fn check_pf_ok(
                 .expect("case {case}: report missing");
             assert_eq!(report.reserve, reserve, "case {case}");
             assert!(
-                report.candidates >= 1 && report.candidates <= cfg.top_k,
-                "case {case}"
+                report.candidates <= cfg.top_k,
+                "case {case}: candidates {} above top_k {}",
+                report.candidates,
+                cfg.top_k
             );
+            if report.candidates == 0 {
+                // Every seen observation was non-finite: non-finite values are
+                // failures and never re-evaluation candidates, so there is nothing
+                // to re-evaluate (empty plan, no winner).
+                assert!(report.samples_per_candidate.is_empty(), "case {case}");
+                assert!(report.means.is_empty(), "case {case}");
+                assert_eq!(report.evaluations, 0, "case {case}");
+                assert!(report.winner.is_none(), "case {case}");
+                assert!(report.winner_mean.is_none(), "case {case}");
+            }
             assert_eq!(
                 report.samples_per_candidate.len(),
                 report.candidates,

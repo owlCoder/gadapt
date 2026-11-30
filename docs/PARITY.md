@@ -144,7 +144,11 @@ Each item below is a deliberate, documented deviation of the native port.
    the native `LogStd` recover to 1.0 when a positive spread appears after a
    degenerate first generation. Native-only extensions include `evaluation_threads` (opt-in
    parallel batch evaluation with a bit-identical result for any thread
-   count), `final_reevaluation`, and the `run_portfolio` two-arm portfolio.
+   count), `final_reevaluation`, and the `run_portfolio` two-arm portfolio. The
+   portfolio treats non-finite objective values as failures everywhere — best
+   tracking, CMA ranking, and final re-evaluation candidate selection — like the
+   Python cost finder, which rejects a non-finite return as a failed evaluation
+   (the candidate is marked unsuccessful with a maximal cost, never the best).
 
 ## 4. Running the parity check
 
