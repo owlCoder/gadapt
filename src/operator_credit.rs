@@ -261,6 +261,22 @@ mod tests {
         assert!((s.recent_mean_reward - 0.25).abs() < 1e-12);
     }
     #[test]
+    fn credit_window_bounds_reward_entries_not_selections() {
+        // Documented semantics of Options::mutation_credit_window: one deque
+        // entry per rewarded mutated gene (not per selection), so a window of
+        // 2 keeps the last two gene rewards while observations stays a
+        // lifetime counter.
+        let mut book = CreditBook::new(MutationOperatorPolicy::Uniform, 2, &[Mutation::Random]);
+        let (a, _) = book.choose(&mut Rng::new(3));
+        book.observe(&[(0, a), (1, a)], Some(0.0), Some(1.0)); // two entries of 0.25
+        book.observe(&[(2, a)], Some(0.0), Some(1.0)); // one entry of 0.5, oldest dropped
+        let s = book.summary()[a].clone();
+        assert_eq!(s.selections, 1, "one selection ...");
+        assert_eq!(s.observations, 3, "... but three per-gene entries");
+        assert!((s.recent_mean_reward - 0.375).abs() < 1e-12);
+    }
+
+    #[test]
     fn unpaid_or_invalid_returns_are_withheld() {
         let mut book = CreditBook::new(
             MutationOperatorPolicy::Ucb,

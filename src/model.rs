@@ -968,8 +968,14 @@ pub struct Options {
     /// Operator selection policy over `mutation_operators` (default
     /// [`MutationOperatorPolicy::Legacy`]).
     pub mutation_operator_policy: MutationOperatorPolicy,
-    /// Number of recent selections kept in the operator credit window (default
-    /// `64`); must be `> 0`.
+    /// Number of recent reward entries kept per operator in the credit window
+    /// (default `64`); must be `> 0`. One entry is recorded per rewarded
+    /// mutated gene, not per selection — one offspring mutated in several
+    /// genes adds several entries — so the window bounds reward entries, not
+    /// selections (see [`OperatorCreditSummary::recent_mean_reward`]). The
+    /// Python reference's `window` parameter of its credit mutator has the
+    /// same per-gene deque semantics (`deque(maxlen=window)`, one append per
+    /// mutated gene).
     pub mutation_credit_window: usize,
     /// Reward signal attributed to operators (default
     /// [`MutationCredit::Objective`]).
