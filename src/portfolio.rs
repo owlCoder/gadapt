@@ -130,6 +130,11 @@ pub struct PortfolioParams {
     /// `ga_options.final_reevaluation` must stay `None` (rejected by validation
     /// otherwise). The
     /// report is in [`PortfolioResult::final_reevaluation`]; see [`FinalReevaluation`].
+    /// Non-finite observed values are never selected as candidates (they are
+    /// failures, as in the CMA arm's fitness ranking and the best-so-far tracking
+    /// of this module), and the archive keeps one `(domain point, unit-cube point,
+    /// observed value)` entry per served search call, so memory grows linearly
+    /// with the search budget: O(`max_evaluations`) entries of `2 * d` `f64` each.
     pub final_reevaluation: Option<FinalReevaluation>,
     /// Opt-in parallel (batch) evaluation of the CMA arm's generations and of the
     /// opt-in final re-evaluation, for expensive objectives (default `None` = one
