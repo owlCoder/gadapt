@@ -669,6 +669,73 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_repair_limit_overrides_the_max_mutated_variables_cap() {
+        // Documented behavior (identical in the Python reference, whose repair
+        // mutation receives number_of_attempts - MUTATE_AFTER_ATTEMPT as its
+        // maximum and ignores number_of_mutation_decision_variables there): the
+        // repair path passes its own limit, so max_mutated_variables = Some(1)
+        // is not a hard cap for repaired offspring, even with
+        // strict_mutation_decision_variable_limit = true.
+        let vars = [Variable::new(0.0, 1.0, None).unwrap(); 4];
+        let options = Options {
+            mutation: Mutation::Random,
+            gene_mutation_rate: GeneMutationRate::Strict,
+            gene_mutation_selection: GeneMutationSelection::Random,
+            max_mutated_variables: Some(1),
+            strict_mutation_decision_variable_limit: true,
+            ..Options::default()
+        };
+        let context = MutationContext {
+            vars: &vars,
+            options: &options,
+            columns: &[0.5; 4],
+            average_column: 0.5,
+            cost_diversity: 0.0,
+            stalled: 0,
+        };
+        let mut book = CreditBook::new(
+            crate::model::MutationOperatorPolicy::Uniform,
+            64,
+            &[Mutation::Random],
+        );
+        let mut repair_max = 0;
+        let mut regular_max = 0;
+        for seed in 0..64 {
+            let mut values = [0.5; 4];
+            let mut trace = Vec::new();
+            context
+                .mutate(
+                    &mut values,
+                    Some(3),
+                    &mut Rng::new(seed),
+                    Some(&mut book),
+                    &mut trace,
+                    None,
+                )
+                .unwrap();
+            repair_max = repair_max.max(trace.len());
+            let mut values = [0.5; 4];
+            let mut trace = Vec::new();
+            context
+                .mutate(
+                    &mut values,
+                    None,
+                    &mut Rng::new(seed),
+                    Some(&mut book),
+                    &mut trace,
+                    None,
+                )
+                .unwrap();
+            regular_max = regular_max.max(trace.len());
+        }
+        assert_eq!(regular_max, 1, "regular path honours the cap of 1 gene");
+        assert!(
+            repair_max > 1,
+            "repair path may exceed the cap: the repair limit wins"
+        );
+    }
+
+    #[test]
     fn discrete_normal_nudges_to_valid_adjacent_grid_point() {
         let grid = Variable::new(0.0, 1.0, Some(0.6)).unwrap();
         let mut rng = Rng::new(12);

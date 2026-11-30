@@ -132,7 +132,12 @@ Each item below is a deliberate, documented deviation of the native port.
    `pop - round(pop * (1 - pct/100))`). Consequently, odd population sizes
    combined with immigration can make the quota 0, so no offspring is mutated
    in that run — identical in Python, where the same degenerate quota is
-   accepted silently.
+   accepted silently. The per-offspring gene cap (`max_mutated_variables`,
+   Python's `number_of_mutation_decision_variables`) is likewise not a hard
+   bound in the duplicate-repair path of `ensure_unique_individuals`: both
+   implementations replace it there with the repair limit (`attempt - 5` in
+   Rust, `number_of_attempts - MUTATE_AFTER_ATTEMPT` in Python), so a repaired
+   duplicate offspring can mutate more genes than the configured cap.
 7. **Opt-in options without a Python counterpart.** These change behavior only
    when explicitly enabled; every default preserves the Python-compatible
    flow: `mixed_random_share` (fixed probability of taking the random branch

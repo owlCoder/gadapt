@@ -1004,6 +1004,15 @@ pub struct Options {
     /// the cap unless [`Options::strict_mutation_decision_variable_limit`] is set —
     /// the same rule as the Python reference's `strict_limit` option of the
     /// columnar-diversity rate determinator).
+    ///
+    /// Exception: the duplicate-repair path of
+    /// [`Options::ensure_unique_individuals`] passes its own limit
+    /// (`attempt - 5`, i.e. `1..=10`) instead of this cap, so a repaired
+    /// offspring can mutate more genes than the cap — even with
+    /// [`Options::strict_mutation_decision_variable_limit`] set. The Python
+    /// reference behaves identically: its repair mutation receives
+    /// `number_of_attempts - MUTATE_AFTER_ATTEMPT` as the maximum and ignores
+    /// `number_of_mutation_decision_variables` there.
     pub max_mutated_variables: Option<usize>,
     /// Enforce `max_mutated_variables` as a hard limit even when the diversity
     /// rules would allow more (default `false`).
