@@ -250,13 +250,15 @@ fn final_reevaluation_warning_not_fired_when_deadline_refuses_samples() {
     );
 }
 
-/// A `GAError` raised by the portfolio GA arm after it already served objective calls
-/// (here: the objective returns `Fitness::Scalar` while `ga_options.constraint_handling`
-/// is `Some(..)`, detectable only at the first callback) must be reported as
-/// `PortfolioError::Configuration` — not swallowed into a silently "successful" run
-/// with phantom restarts.
+/// `ga_options.constraint_handling = Some(..)` can never apply to the portfolio GA
+/// arm, which always runs a scalar `Fitness::Scalar` callback (`GA::new`). The
+/// mismatch is only detectable at the first callback (the engine's
+/// `fitness_kind_mismatch`), so `validate` now rejects it with
+/// `PortfolioError::Configuration` **before the first objective call** — previously
+/// the error surfaced inside the worker only after up to a full scheduler chunk of
+/// real calls had already been spent, contradicting the documented contract.
 #[test]
-fn portfolio_reports_ga_arm_error_after_served_calls() {
+fn portfolio_rejects_ga_constraint_handling_before_first_call() {
     use gadapt::{ConstraintMethod, Options};
     let ga_options = Options {
         constraint_handling: Some(ConstraintMethod::FeasibilityRules),
@@ -283,16 +285,14 @@ fn portfolio_reports_ga_arm_error_after_served_calls() {
     );
     match result {
         Err(PortfolioError::Configuration(msg)) => {
-            assert!(msg.contains("GA arm"), "unexpected message: {msg}");
             assert!(
-                msg.contains("Fitness::Scalar") || msg.contains("constraint_handling"),
-                "the underlying GA error must be preserved: {msg}"
+                msg.contains("constraint_handling"),
+                "unexpected message: {msg}"
             );
         }
         other => panic!("expected Err(PortfolioError::Configuration), got {other:?}"),
     }
-    // The scheduler stops as soon as the arm failed: the budget is not burned.
-    assert!(calls < 300, "calls after a fatal arm error: {calls}");
+    assert_eq!(calls, 0, "rejection must happen before any objective call");
 }
 
 /// The GA-arm options template is validated against the budget the arm actually runs

@@ -1260,6 +1260,17 @@ fn validate(variables: &[Variable], p: &PortfolioParams) -> Result<(), Portfolio
             "ga_options.population_size must be at least 4 (GA requirement)".into(),
         ));
     }
+    // The portfolio GA arm always runs a scalar callback objective (`GA::new`, i.e.
+    // `Fitness::Scalar`), so `constraint_handling` can never apply. The engine detects
+    // that mismatch only at the first callback (after real calls were already spent),
+    // so reject it here, before the first objective call, as documented for
+    // `run_portfolio`.
+    if p.ga_options.constraint_handling.is_some() {
+        return Err(cfg(
+            "ga_options.constraint_handling is not supported by the portfolio GA arm: the arm always uses a scalar objective (GA::new / Fitness::Scalar); remove constraint_handling from ga_options"
+                .into(),
+        ));
+    }
     let d = variables.len();
     if d > MAX_CMA_DIMENSION {
         return Err(cfg(format!(
