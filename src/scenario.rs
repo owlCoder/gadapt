@@ -103,9 +103,11 @@ pub struct ScenarioRunSummary {
 type Evaluator<'a> = dyn FnMut(&[f64], &str) -> ScenarioOutcome + 'a;
 
 /// Registers the finite scenario suite and the independent counter used to
-/// audit solver attempts. The evaluator must perform at most one solve per
-/// invocation, and the counter must be exclusive to this evaluator during
-/// each synchronous execution.
+/// audit solver attempts. The evaluator must perform exactly one solve per
+/// invocation — the counter must advance by exactly one; a memoized/cached
+/// solve that does not advance it aborts the run with [`GAError::Evaluation`] —
+/// and the counter must be exclusive to this evaluator during each
+/// synchronous execution.
 pub struct ScenarioObjective<'a> {
     ids: Vec<String>,
     evaluate: Box<Evaluator<'a>>,

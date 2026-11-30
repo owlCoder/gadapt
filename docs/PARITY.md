@@ -106,10 +106,12 @@ Each item below is a deliberate, documented deviation of the native port.
    early, so a candidate with both a measured infeasibility and an unknown
    outcome is counted as numerically unknown there
    (`incomplete_numerically_unknown`), while the native summary counts it as
-   `screened_infeasible_candidates`. Physical budget accounting assumes the
-   scenario evaluator performs
-   at most one synchronous attempt per scenario behind an exclusive counter;
-   violating that contract stops the run as soon as it is detected.
+   `screened_infeasible_candidates`. Physical budget accounting requires the
+   scenario evaluator to perform exactly one synchronous attempt per scenario
+   behind an exclusive counter (a cached solve that does not advance the
+   counter is rejected, as in the Python wrapper's "must charge exactly ONE
+   true physical solve"); violating that contract stops the run as soon as
+   it is detected.
 6. **Budget and probe semantics.** By default the two legacy boundary probes
    (`probe_cost_function = true`) are charged to `max_evaluations`, and a
    budget below `population_size` is allowed (partial initialization). The
