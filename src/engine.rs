@@ -458,7 +458,12 @@ impl<'a> GA<'a> {
     }
     /// Register one decision variable on `[min, max]` with an optional discrete
     /// `step` (`None` = continuous). Variables are passed to the objective in
-    /// registration order.
+    /// registration order. With [`Options::discrete_certification`] (reliability
+    /// mode only), a finite stepped grid is inspected exhaustively when it fits
+    /// the budget — but the certified grid is capped at 100_000 points
+    /// (`min(max_evaluations, 100_000)`, the same cap as the Python reference), so
+    /// a larger grid is not certified and reports
+    /// [`RunWarning::DiscreteCertificationUnavailable`].
     ///
     /// # Example
     ///
@@ -470,7 +475,8 @@ impl<'a> GA<'a> {
     /// ga.add(0.0, 1.0, Some(0.1)).unwrap();
     /// ga.options.max_evaluations = Some(500);
     /// // With reliability mode + discrete certification the whole grid is
-    /// // inspected exhaustively when it fits the budget.
+    /// // inspected exhaustively when it fits the budget (grids above 100_000
+    /// // points are not certified).
     /// ga.options.reliability_mode = true;
     /// ga.options.discrete_certification = true;
     /// ga.options.acceptable_cost = Some(-1.0); // unreachable target: inspect all 11 points

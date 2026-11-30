@@ -6,6 +6,7 @@ pub(crate) fn axes(vars: &[Variable], budget: usize) -> Option<Vec<Vec<f64>>> {
     if vars.is_empty() || budget == 0 {
         return None;
     }
+    // Same coverage cap as the Python reference: min(max_evaluations, 100_000).
     let budget = budget.min(100_000);
     let mut total = 1usize;
     let mut result = Vec::new();

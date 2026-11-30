@@ -1117,7 +1117,11 @@ pub struct Options {
     /// elitism with zero immigration).
     pub cache_evaluations: bool,
     /// Certify absence of an acceptable candidate over a small discrete grid
-    /// (default `false`); requires `reliability_mode`.
+    /// (default `false`); requires `reliability_mode`. The certified grid is
+    /// capped at 100_000 points (`min(max_evaluations, 100_000)`, the same cap as
+    /// the Python reference): a larger grid is not certified, the run reports
+    /// [`RunWarning::DiscreteCertificationUnavailable`] and falls back to the
+    /// genetic search.
     pub discrete_certification: bool,
     /// Generations between reliability refreshes of the worst cohort (default
     /// `None` = disabled); requires `reliability_mode` and must be positive.
