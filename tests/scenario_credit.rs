@@ -682,6 +682,32 @@ fn paired_credit_rejects_both_explicit_and_resolved_uniqueness_retries() {
 }
 
 #[test]
+fn charged_but_invalid_paired_baselines_are_not_counted() {
+    // Documented semantics of RunResult::paired_baseline_evaluations: only
+    // baselines that were both charged to the budget and valid are counted;
+    // a charged but invalid baseline is not (the Python reference counts it
+    // as an abandoned pair instead).
+    let calls = Cell::new(0);
+    let mut ga = GA::new(|_| {
+        calls.set(calls.get() + 1);
+        f64::NAN
+    });
+    ga.add(0.0, 1.0, None).unwrap();
+    ga.set_evaluation_counter(|| calls.get()).unwrap();
+    ga.options.mutation_operator_policy = MutationOperatorPolicy::Uniform;
+    ga.options.mutation_credit_assignment = MutationCreditAssignment::Paired;
+    ga.options.ensure_unique_individuals = false;
+    ga.options.auto_unique_for_discrete = false;
+    ga.options.population_size = 4;
+    ga.options.probe_cost_function = false;
+    ga.options.number_of_generations = Some(1);
+    ga.set_hooks(SameParent);
+    let out = ga.execute().unwrap();
+    assert!(calls.get() > 0, "paired baselines were charged");
+    assert_eq!(out.paired_baseline_evaluations, 0);
+}
+
+#[test]
 fn paired_baseline_is_evaluated_before_the_custom_mutation_hook() {
     struct MutationAfterProbe<'a>(&'a Cell<usize>);
     impl GeneticHooks for MutationAfterProbe<'_> {

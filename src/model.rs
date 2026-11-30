@@ -1838,7 +1838,11 @@ pub struct RunResult {
     pub min_cost_per_generation: Vec<f64>,
     /// Per-operator credit statistics, when an operator credit policy is active.
     pub operator_credit_summary: Option<Vec<OperatorCreditSummary>>,
-    /// Paired baseline evaluations charged (paired credit assignment).
+    /// Paired baseline evaluations that were both charged to the budget and
+    /// valid (paired credit assignment); a charged but invalid baseline is
+    /// not counted here. The Python reference's `paired_evaluations` counter
+    /// has the same rule — a non-finite or unpaid baseline is counted as
+    /// `paired_abandoned` instead.
     pub paired_baseline_evaluations: usize,
     /// Paired trials that stayed incomplete.
     pub paired_incomplete_trials: usize,
