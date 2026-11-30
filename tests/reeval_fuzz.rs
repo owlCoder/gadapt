@@ -1195,6 +1195,9 @@ fn fuzz_portfolio_params_defects_are_configuration_errors_before_any_call() {
             p.final_reevaluation = Some(mk(0.25, 4, SPLIT));
             p.ga_options.final_reevaluation = Some(mk(0.25, 4, SPLIT));
         }),
+        ("reeval in ga_options only", |p, _| {
+            p.ga_options.final_reevaluation = Some(mk(0.25, 4, SPLIT));
+        }),
         ("reeval frac=0", |p, _| {
             p.final_reevaluation = Some(mk(0.0, 4, SPLIT));
         }),

@@ -126,8 +126,9 @@ pub struct PortfolioParams {
     /// and the GA arm run on `(1 - reserve_fraction) * max_evaluations` calls, then
     /// the top-k distinct seen points — ranked by the observed objective value —
     /// are re-evaluated through the objective (every call charged) and the point
-    /// with the smallest mean is returned; `max_evaluations` is never exceeded. Must
-    /// not be combined with `ga_options.final_reevaluation` (set it here only). The
+    /// with the smallest mean is returned; `max_evaluations` is never exceeded.
+    /// `ga_options.final_reevaluation` must stay `None` (rejected by validation
+    /// otherwise). The
     /// report is in [`PortfolioResult::final_reevaluation`]; see [`FinalReevaluation`].
     pub final_reevaluation: Option<FinalReevaluation>,
     /// Opt-in parallel (batch) evaluation of the CMA arm's generations and of the
@@ -1288,14 +1289,17 @@ fn validate(variables: &[Variable], p: &PortfolioParams) -> Result<(), Portfolio
         )));
     }
     // Opt-in final re-evaluation over all seen points: validated against the total
-    // budget before any call; the GA-arm template must not carry its own
-    // `final_reevaluation` (the portfolio-level option replaces it).
+    // budget before any call. The GA-arm template must not carry its own
+    // `final_reevaluation` — rejected unconditionally, not only in combination with
+    // the portfolio-level option: set only in `ga_options`, every GA restart would
+    // carve its own reserve out of the shared budget and spend it on its small pool,
+    // with no `PortfolioResult::final_reevaluation` report.
+    if p.ga_options.final_reevaluation.is_some() {
+        return Err(cfg(
+            "set final_reevaluation on PortfolioParams only, not in ga_options: the portfolio GA arm would spend a per-restart reserve of the shared budget with no PortfolioResult::final_reevaluation report".into(),
+        ));
+    }
     if let Some(re) = &p.final_reevaluation {
-        if p.ga_options.final_reevaluation.is_some() {
-            return Err(cfg(
-                "set final_reevaluation on PortfolioParams only, not also in ga_options".into(),
-            ));
-        }
         re.validate(p.max_evaluations).map_err(cfg)?;
     }
     // Effective GA options are validated by the same engine contract as `GA::execute`

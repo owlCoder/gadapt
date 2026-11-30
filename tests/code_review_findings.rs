@@ -344,7 +344,6 @@ fn portfolio_validates_ga_options_against_the_search_budget() {
     assert_eq!(calls, 0, "rejection must happen before any objective call");
 }
 
-
 /// The portfolio final re-evaluation ranks the archive of all seen points by the
 /// *observed* value with `f64::total_cmp`, under which `-inf` and negative-NaN sort
 /// before every finite value. Non-finite observations are failures and must never be
@@ -440,4 +439,55 @@ fn portfolio_arm_best_ignores_non_finite_observations() {
     assert_eq!(r_neg_nan.best, r_pos_inf.best);
     assert_eq!(r_neg_nan.best_point, r_pos_inf.best_point);
     assert_eq!(r_neg_nan.best_trace, r_pos_inf.best_trace);
+}
+
+/// `ga_options.final_reevaluation` is rejected unconditionally (before the first
+/// objective call): set only in `ga_options`, every GA restart would carve its own
+/// reserve out of the shared budget and spend it on its small pool, with no
+/// `PortfolioResult::final_reevaluation` report; the combined case (portfolio-level
+/// field also set) stays rejected as before.
+#[test]
+fn portfolio_rejects_ga_options_final_reevaluation_without_portfolio_level() {
+    use gadapt::Options;
+    let re = || FinalReevaluation {
+        reserve_fraction: 0.25,
+        top_k: 3,
+        samples: FinalReevaluationSamples::SplitReserve,
+    };
+    let mk = |ga_re: bool, pf_re: bool| PortfolioParams {
+        seed: 9,
+        max_evaluations: 1_000,
+        ga_options: Options {
+            final_reevaluation: ga_re.then(re),
+            ..Options::default()
+        },
+        final_reevaluation: pf_re.then_some(FinalReevaluation {
+            reserve_fraction: 0.2,
+            top_k: 2,
+            samples: FinalReevaluationSamples::SplitReserve,
+        }),
+        ..PortfolioParams::default()
+    };
+    let vars = [Variable::new(0.0, 1.0, None).unwrap()];
+    for (ga_re, pf_re) in [(true, false), (true, true)] {
+        let mut calls = 0usize;
+        let result = gadapt::run_portfolio(
+            &mut |x: &[f64]| {
+                calls += 1;
+                x[0] * x[0]
+            },
+            &vars,
+            &mk(ga_re, pf_re),
+        );
+        match result {
+            Err(PortfolioError::Configuration(msg)) => {
+                assert!(
+                    msg.contains("final_reevaluation"),
+                    "unexpected message: {msg}"
+                );
+            }
+            other => panic!("expected Err(PortfolioError::Configuration), got {other:?}"),
+        }
+        assert_eq!(calls, 0, "rejection must happen before any objective call");
+    }
 }
