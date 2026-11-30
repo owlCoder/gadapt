@@ -63,7 +63,9 @@ pub struct GeneMutationView<'a> {
     pub column_diversity: f64,
     /// Cost diversity coefficient of this variable.
     pub cost_diversity: f64,
-    /// Generations since this coordinate last changed in the best candidate.
+    /// Generations since the best population score last improved: one global
+    /// stagnation counter shared by all coordinates, **not** per-coordinate
+    /// changes of the best candidate.
     pub stagnant_generations: usize,
 }
 
