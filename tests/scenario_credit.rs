@@ -283,6 +283,48 @@ fn standalone_screening_preserves_observed_and_unobserved_source_entries() {
 }
 
 #[test]
+fn stop_adaptive_order_is_learned_from_the_cumulative_summary() {
+    // Documented behavior: the StopAdaptive visit order is derived from the
+    // cumulative per-scenario counters (never reset), so after a scenario
+    // failed it is visited first — including in later execute() calls on the
+    // same adapter.
+    let calls = Cell::new(0);
+    let visited = std::cell::RefCell::new(Vec::new());
+    let mut source = ScenarioObjective::new(
+        vec!["a".into(), "b".into()],
+        8,
+        ScenarioMode::StopAdaptive,
+        |_, scenario| {
+            calls.set(calls.get() + 1);
+            visited.borrow_mut().push(scenario.to_owned());
+            if scenario == "b" {
+                ScenarioOutcome::Measured {
+                    objective: 1.0,
+                    violation: 1.0,
+                }
+            } else {
+                ScenarioOutcome::Measured {
+                    objective: 1.0,
+                    violation: 0.0,
+                }
+            }
+        },
+        || calls.get(),
+    )
+    .unwrap();
+    source.evaluate_candidate(&[0.0]).unwrap();
+    source.evaluate_candidate(&[0.0]).unwrap();
+    let visited = visited.borrow();
+    assert_eq!(&visited[..2], &["a".to_string(), "b".to_string()]);
+    assert_eq!(
+        visited.len(),
+        3,
+        "second candidate stops after the infeasible b"
+    );
+    assert_eq!(visited[2], "b", "b is re-prioritized after its failure");
+}
+
+#[test]
 fn full_mode_counts_infeasible_plus_unknown_as_screened_not_unknown() {
     // Documented counter semantics: in Full mode the whole suite is always
     // paid for, so a candidate with a measured infeasibility and an unknown

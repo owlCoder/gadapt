@@ -145,6 +145,16 @@ impl<'a> ScenarioObjective<'a> {
     /// budget remains (possibly none, in which case it terminates with
     /// `Termination::PhysicalBudget` without any new call).
     ///
+    /// The per-scenario counters behind the [`ScenarioMode::StopAdaptive`] visit
+    /// order are cumulative the same way: the order is derived from the
+    /// lifetime infeasibility rates, so a second `execute()` on the same
+    /// instance can visit scenarios in a different order than the first run
+    /// even with the same [`crate::Options::seed`]. Per-seed determinism (see the
+    /// crate-level docs) therefore applies to a fresh adapter or to a single
+    /// run, not to a rerun on a reused adapter. The Python wrapper behaves
+    /// the same way: its adaptive order sorts by the cumulative failure
+    /// rates, which are never reset.
+    ///
     /// # Errors
     /// Returns [`GAError::Configuration`] unless `ids` contains at least two
     /// distinct nonempty identifiers and `budget` covers at least one complete
