@@ -127,7 +127,7 @@ The default configuration is the historical behavior; every public field of `Opt
 | `constraint_penalty_weight` | Penalty weight for the penalty methods | `1000.0` |
 | `mutation_operator_policy` | Operator selection over `mutation_operators`: `Legacy`, `Uniform`, `Ucb`, `UcbTrueCallRate` | `Legacy` |
 | `mutation_operator_credit` / `mutation_credit_assignment` | Reward signal (`Objective`, scenario feasibility, censored verified-per-cost) / which evaluation gets the credit (`Offspring`, `Paired`) | `Objective` / `Offspring` |
-| `compensatory_mutation` | Compensatory mutation mode (`Gated`, `Ungated`, `Permuted`, `Resample`); needs `dimensions + 2` valid elites | `None` |
+| `compensatory_mutation` | Compensatory mutation mode (`Gated`, `Ungated`, `Permuted`, `Resample`); silently skipped unless there are at least 2 dimensions and `dimensions + 2` fully evaluated elites (`Gated` needs 6) | `None` |
 | `ensure_unique_individuals` / `auto_unique_for_discrete` | Reject duplicate offspring / treat fully discrete sets as unique by default | `false` / `true` |
 | `mixed_random_share` | Fixed share of the random branch at each `Mixed` resolution step | `None` (historical draws) |
 | `columnar_selection_random` | In `Mixed` resolutions, replace only the guided columnar outcome with `Random`, keeping every RNG draw | `false` |

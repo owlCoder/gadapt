@@ -1042,6 +1042,13 @@ pub struct Options {
     /// rules would allow more (default `false`).
     pub strict_mutation_decision_variable_limit: bool,
     /// Optional compensatory mutation mode (default `None` = disabled).
+    /// Compensation is silently skipped for a generation unless there are at
+    /// least 2 variables and `dimensions + 2` elites with a complete
+    /// evaluation (`Gated` needs 6 such rows); a one-dimensional problem
+    /// gets no compensation. The Python reference applies the same row rule
+    /// (`d + 2` evaluated, non-NaN-cost elites; gated halves of at least 3
+    /// rows each; for `d = 1` the covariance is scalar and nothing is
+    /// compensated).
     pub compensatory_mutation: Option<CompensatoryMode>,
     /// Generations over which the mutation focus decays (default `None` =
     /// disabled); must be positive when set.

@@ -245,6 +245,21 @@ mod tests {
     }
 
     #[test]
+    fn linkage_requires_two_dimensions_and_enough_complete_rows() {
+        // Documented requirements of Options::compensatory_mutation: dims >= 2,
+        // at least dims + 2 elites with a complete evaluation, and 6 such rows
+        // for Gated (the Python reference: d + 2 evaluated elites, gated
+        // halves of >= 3, scalar covariance for d = 1).
+        let one = vec![Variable::new(0.0, 1.0, None).unwrap(); 1];
+        assert!(Linkage::build(&elites(1, 8), &one, CompensatoryMode::Ungated).is_none());
+        let two = vec![Variable::new(0.0, 1.0, None).unwrap(); 2];
+        assert!(Linkage::build(&elites(2, 3), &two, CompensatoryMode::Ungated).is_none());
+        assert!(Linkage::build(&elites(2, 4), &two, CompensatoryMode::Ungated).is_some());
+        assert!(Linkage::build(&elites(2, 4), &two, CompensatoryMode::Gated).is_none());
+        assert!(Linkage::build(&elites(2, 6), &two, CompensatoryMode::Gated).is_some());
+    }
+
+    #[test]
     fn ranking_surrogates_do_not_supply_evaluated_elites() {
         let vars = vec![Variable::new(0.0, 1.0, None).unwrap(); 2];
         let mut population = elites(2, 8);
