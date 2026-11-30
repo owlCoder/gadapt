@@ -116,18 +116,15 @@ fn random_config(case: u64) -> Config {
     }
 }
 
-type Fingerprint = (Vec<u64>, Option<u64>, usize, usize, usize, usize, String);
+/// The whole `RunResult` (via `Debug`), with the two fields that describe the
+/// thread count by design reset, plus the cached-request count used below.
+type Fingerprint = (String, usize);
 
 fn fingerprint(r: &RunResult) -> Fingerprint {
-    (
-        r.result_values.iter().map(|x| x.to_bits()).collect(),
-        r.best_objective.map(f64::to_bits),
-        r.objective_evaluations,
-        r.cached_objective_requests,
-        r.number_of_iterations,
-        r.valid_objective_evaluations,
-        format!("{:?}", r.termination_reason),
-    )
+    let mut normalized = r.clone();
+    normalized.evaluation_threads_used = 0;
+    normalized.evaluation_threads_fallback = None;
+    (format!("{normalized:?}"), r.cached_objective_requests)
 }
 
 fn run(cfg: &Config, threads: Option<usize>) -> (Fingerprint, usize) {
@@ -165,7 +162,7 @@ fn random_configurations_are_bit_identical_for_every_thread_count() {
     for case in (0..n).chain(KNOWN_BOUNDARY_CASES) {
         let cfg = random_config(case);
         let (reference, ref_calls) = run(&cfg, None);
-        if reference.3 > 0 {
+        if reference.1 > 0 {
             cached_runs += 1;
         }
         assert!(ref_calls <= cfg.options.max_evaluations.unwrap());

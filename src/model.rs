@@ -1247,7 +1247,9 @@ pub struct Options {
     /// every call is charged to [`Options::max_evaluations`] exactly as in the
     /// sequential flow (the last batch is cut to the remaining budget), and
     /// for a fixed [`Options::seed`] the returned [`RunResult`](crate::RunResult)
-    /// is bit-identical for any `n` — only the wall-clock time changes. This
+    /// is bit-identical for any `n` — only the wall-clock time changes (and the
+    /// `evaluation_threads_used` / `evaluation_threads_fallback` report fields,
+    /// which describe the threads by design). This
     /// determinism guarantee excludes a set [`Options::timeout`]: per-slot
     /// deadline checks fire at different wall-clock instants in the batch path
     /// than in the sequential one (see [`Options::timeout`], which excludes
@@ -1829,7 +1831,8 @@ pub struct RunResult {
     pub min_cost: Option<f64>,
     /// Original objective value of the returned best candidate: the best
     /// (feasible before infeasible; among feasible the lower objective, among
-    /// infeasible the smaller violation) over every
+    /// infeasible the smaller violation, ties broken by the objective only in
+    /// reliability mode) over every
     /// complete valid search evaluation of the run, cache hits included, so a
     /// later generation never loses it. The two boundary probes
     /// ([`Options::probe_cost_function`]) take part only when

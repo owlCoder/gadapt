@@ -46,7 +46,7 @@
 //! [`Options::mutation_operator_credit`]); custom operator pipelines
 //! ([`GA::set_hooks`], [`GA::set_factory`]); scenario objectives
 //! ([`ScenarioObjective`], [`GA::with_scenarios`]); the verified-call-rate
-//! bandit ([`VerifiedCallRateBandit`]); mutation-mixture controls
+//! bandit ([`VerifiedCallRateBandit`]); mutation-mixture and diversity controls
 //! ([`Options::mixed_random_share`], [`Options::columnar_selection_random`],
 //! [`Options::gene_count_bound`], [`DiversityMetric::LogStd`]);
 //! upstream budget semantics ([`Options::upstream_budget_semantics`]); objective

@@ -700,3 +700,56 @@ fn cache_duplicates_at_the_budget_boundary_are_bit_identical_across_threads() {
     }
     assert!(cached_runs > 0, "the setup must produce cache hits");
 }
+
+#[test]
+fn cache_duplicates_in_an_immigrant_batch_are_bit_identical_across_threads() {
+    // The immigrant wave has the same provisional duplicate charges as the
+    // offspring wave: on a coarse grid with the cache on, random immigrants
+    // repeat each other and earlier points, and small budgets end inside the
+    // immigrant wave. Compares the whole `RunResult` (thread report fields
+    // reset), including `immigration_events`.
+    let run = |threads: Option<usize>, seed: u64, budget: usize| {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_in_obj = Arc::clone(&calls);
+        let mut ga = GA::new_shared(move |xs: &[f64]| {
+            calls_in_obj.fetch_add(1, Ordering::SeqCst);
+            xs.iter().map(|x| (x - 0.5).abs()).sum::<f64>()
+        });
+        ga.add(-2.0, 2.0, Some(0.5)).unwrap(); // 9-point grid
+        ga.options.population_size = 7;
+        ga.options.keep_elitism_percentage = 75.0;
+        ga.options.immigration_number = 3;
+        ga.options.population_mutation_fraction = 0.1;
+        ga.options.max_evaluations = Some(budget);
+        ga.options.timeout = None;
+        ga.options.cache_evaluations = true;
+        ga.options.seed = seed;
+        ga.options.evaluation_threads = threads;
+        let mut r = ga.execute().unwrap();
+        r.evaluation_threads_used = 0;
+        r.evaluation_threads_fallback = None;
+        (
+            format!("{r:?}"),
+            r.immigration_events,
+            calls.load(Ordering::SeqCst),
+        )
+    };
+    let mut immigrant_runs = 0;
+    for seed in 0..60u64 {
+        for budget in [7usize, 8, 9, 10, 12, 15, 20, 30] {
+            let (reference, immigrants, ref_calls) = run(None, seed, budget);
+            if immigrants > 0 {
+                immigrant_runs += 1;
+            }
+            for threads in [Some(2), Some(4)] {
+                let (fp, _, calls) = run(threads, seed, budget);
+                assert_eq!(
+                    fp, reference,
+                    "seed {seed}, budget {budget}, threads {threads:?}"
+                );
+                assert_eq!(calls, ref_calls);
+            }
+        }
+    }
+    assert!(immigrant_runs > 0, "the setup must admit immigrants");
+}

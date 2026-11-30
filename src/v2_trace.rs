@@ -1,4 +1,4 @@
-//! Seeded call-sequence trace regression for the opt-in mutation-mixture options
+//! Seeded call-sequence trace regression for the opt-in mutation-mixture and diversity options
 //! (`mixed_random_share`, `cost_diversity_metric`, `gene_count_bound`,
 //! `columnar_selection_random`).
 //!
