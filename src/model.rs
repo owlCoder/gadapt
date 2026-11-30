@@ -590,7 +590,16 @@ pub enum MutationCreditAssignment {
     /// Credit the offspring's own evaluation (default).
     Offspring,
     /// Credit a paired baseline evaluation; requires an independent physical
-    /// evaluation counter and a one-gene mutation limit.
+    /// evaluation counter, a one-gene mutation limit (enforced as
+    /// `max_mutated_variables = Some(1)`), and uniqueness retries disabled:
+    /// `ensure_unique_individuals = false` must hold *after*
+    /// [`Options::auto_unique_for_discrete`] is applied, so a fully discrete
+    /// problem additionally needs `auto_unique_for_discrete = false` —
+    /// otherwise `execute()` fails with [`GAError::Configuration`] before the
+    /// first objective call. The Python reference has the same requirements:
+    /// it rejects `mutation_credit_assignment="paired"` unless
+    /// `ensure_unique_individuals=False` is passed explicitly (its default
+    /// `None` auto-enables uniqueness for all-discrete variables).
     Paired,
 }
 #[derive(Clone, Debug)]
@@ -1058,7 +1067,10 @@ pub struct Options {
     pub ensure_unique_individuals: bool,
     /// If enabled, treat a fully discrete variable set as unique-by-default.
     /// Set false to disable auto uniqueness while preserving explicit `ensure_unique_individuals`.
-    /// Default `true`.
+    /// Default `true`. Note that [`MutationCreditAssignment::Paired`] needs this
+    /// flag set to `false` on a fully discrete problem as well: this flag turns
+    /// `ensure_unique_individuals` on, and paired credit rejects that
+    /// combination before the first objective call.
     pub auto_unique_for_discrete: bool,
     /// Metric for columnar (per-coordinate) diversity (default
     /// [`DiversityMetric::LogRelative`]).
