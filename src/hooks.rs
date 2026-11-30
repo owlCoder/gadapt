@@ -74,7 +74,11 @@ pub struct GenerationView<'a> {
     pub completed_generations: usize,
     /// Objective calls charged so far, including boundary probes.
     pub objective_evaluations: usize,
-    /// Current population ranked from best to worst.
+    /// The elite cohort of the current population, ranked from best to worst:
+    /// only the `Options::keep_count()` survivors (default half the population),
+    /// not the whole population. The same elite-only slice is passed as `_ranked`
+    /// to [`GeneticHooks::immigration_count`], [`GeneticHooks::update_diversity`]
+    /// and [`GeneticHooks::select_parent`].
     pub ranked: &'a [CandidateView<'a>],
 }
 
@@ -119,7 +123,8 @@ pub trait GeneticHooks {
 
     /// Override the number of immigrants for the next generation, or `None` to
     /// keep `_default` (derived from `Options::immigration_number` and adaptive
-    /// immigration). The result must be **smaller than the elite count**
+    /// immigration). `_ranked` is the elite cohort, as in [`GenerationView::ranked`].
+    /// The result must be **smaller than the elite count**
     /// `Options::keep_count()` (the population share kept by elitism, default half
     /// the population) — the run aborts with [`GAError::Configuration`] otherwise;
     /// the population size is not the enforced bound.
@@ -136,7 +141,8 @@ pub trait GeneticHooks {
         None
     }
 
-    /// May adjust the computed diversity coefficients in [0, 1].
+    /// May adjust the computed diversity coefficients in [0, 1]. `_ranked` is the
+    /// elite cohort, as in [`GenerationView::ranked`].
     fn update_diversity(
         &mut self,
         _ranked: &[CandidateView<'_>],
@@ -145,7 +151,8 @@ pub trait GeneticHooks {
     ) {
     }
 
-    /// Population is ranked from best to worst. Returned index must be in range.
+    /// `_ranked` is the elite cohort ranked from best to worst (see
+    /// [`GenerationView::ranked`]). Returned index must be in range.
     fn select_parent(&mut self, _ranked: &[CandidateView<'_>], _rng: &mut Rng) -> Option<usize> {
         None
     }
