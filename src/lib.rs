@@ -106,6 +106,7 @@
 //! its library tests pass on `rust:1.70.0`.
 
 #![warn(missing_docs)]
+#![warn(missing_debug_implementations)]
 
 mod constraints;
 mod credit;

@@ -118,6 +118,20 @@ pub struct ScenarioObjective<'a> {
     pub(crate) summary: ScenarioRunSummary,
 }
 
+/// Shows the suite, mode and accounting state; the evaluator and counter
+/// closures are not printed.
+impl std::fmt::Debug for ScenarioObjective<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScenarioObjective")
+            .field("ids", &self.ids)
+            .field("mode", &self.mode)
+            .field("origin", &self.origin)
+            .field("accounting_failed", &self.accounting_failed)
+            .field("summary", &self.summary)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Measured evidence for one candidate in registered scenario order.
 #[derive(Clone, Debug)]
 pub struct ScenarioAssessment {

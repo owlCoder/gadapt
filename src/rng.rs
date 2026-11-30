@@ -7,6 +7,9 @@
 /// constant, so every `u64` seed yields a stream. The generator uses no global
 /// mutable state and performs no I/O; integer draws are identical on every
 /// platform. No claim is made that the sequences match Python's `random`/NumPy.
+///
+/// `Clone` copies the whole state, so a clone continues with exactly the same draws.
+#[derive(Clone, Debug)]
 pub struct Rng {
     state: u64,
     normal_spare: Option<f64>,

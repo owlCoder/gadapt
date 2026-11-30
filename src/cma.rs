@@ -152,6 +152,7 @@ pub fn jacobi(a: &mut [f64], d: usize) -> (Vec<f64>, Vec<f64>) {
 /// assert_eq!(cma.generation(), 10);
 /// assert!(cma.best_f().is_finite());
 /// ```
+#[derive(Clone, Debug)]
 pub struct CmaState {
     d: usize,
     lambda: usize,

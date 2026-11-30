@@ -191,6 +191,33 @@ pub struct GA<'a> {
     exit_callback: Option<Box<dyn FnMut() -> bool + 'a>>,
     event_listener: Option<Box<EventListener<'a>>>,
 }
+/// Shows the options, the variables and which callbacks are registered; the
+/// objective and callbacks themselves are closures and are not printed.
+impl std::fmt::Debug for GA<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let objective = match &self.objective {
+            ObjectiveSource::Callback { counter, .. } => {
+                if counter.is_some() {
+                    "callback with evaluation counter"
+                } else {
+                    "callback"
+                }
+            }
+            ObjectiveSource::SharedCallback { .. } => "shared callback",
+            ObjectiveSource::Scenarios(_) => "scenarios",
+        };
+        f.debug_struct("GA")
+            .field("options", &self.options)
+            .field("variables", &self.variables)
+            .field("objective", &objective)
+            .field("factory", &self.factory.is_some())
+            .field("hooks", &self.operator_hooks.is_some())
+            .field("exit_callback", &self.exit_callback.is_some())
+            .field("event_listener", &self.event_listener.is_some())
+            .finish()
+    }
+}
+
 impl<'a> GA<'a> {
     /// Create a run over a scalar objective `FnMut(&[f64]) -> f64` (minimized).
     /// The callback receives the decision variables in registration order and is

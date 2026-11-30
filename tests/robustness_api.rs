@@ -947,3 +947,30 @@ fn portfolio_rejects_invalid_configuration_before_any_call() {
         "configuration must be rejected before any objective call"
     );
 }
+
+/// Every public type implements `Debug` (enforced by the
+/// `missing_debug_implementations` lint); the closure-holding types print
+/// their configuration without the closures.
+#[test]
+fn public_types_implement_debug() {
+    let mut ga = gadapt::GA::new(|xs: &[f64]| xs[0] * xs[0]);
+    ga.add(-1.0, 1.0, None).unwrap();
+    let text = format!("{ga:?}");
+    assert!(
+        text.starts_with("GA {") && text.contains("objective: \"callback\""),
+        "{text}"
+    );
+    let rng = gadapt::Rng::new(5);
+    let mut a = rng.clone();
+    let mut b = rng;
+    assert_eq!(
+        a.next_u64(),
+        b.next_u64(),
+        "a cloned Rng continues the same stream"
+    );
+    assert!(format!("{a:?}").starts_with("Rng {"));
+    let cma = gadapt::CmaState::new(vec![0.5, 0.5], 0.3, 4, None);
+    assert!(format!("{:?}", cma.clone()).starts_with("CmaState {"));
+    let bandit = gadapt::VerifiedCallRateBandit::new(2, 0.1).unwrap();
+    assert!(format!("{bandit:?}").starts_with("VerifiedCallRateBandit {"));
+}

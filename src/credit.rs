@@ -163,7 +163,7 @@ pub struct PhysicalArmSummary {
 /// assert_eq!(summary[a].certified_success_per_true_call, Some(0.5));
 /// assert_eq!(summary[b].certified_success_per_true_call, Some(0.0));
 /// ```
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct VerifiedCallRateBandit {
     scenario_count: usize,
     delta: f64,
