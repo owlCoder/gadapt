@@ -130,6 +130,12 @@ impl<'a> ScenarioObjective<'a> {
     /// evaluation `mode`, the synchronous `evaluate` callback, and the
     /// independent `counter` that must read the total number of physical calls.
     ///
+    /// The physical `budget` is **cumulative over the adapter's lifetime, not per
+    /// run**: it is not reset between `GA::execute()` calls on the same
+    /// `GA::with_scenarios(..)` instance, so a second run starts with whatever
+    /// budget remains (possibly none, in which case it terminates with
+    /// `Termination::PhysicalBudget` without any new call).
+    ///
     /// # Errors
     /// Returns [`GAError::Configuration`] unless `ids` contains at least two
     /// distinct nonempty identifiers and `budget` covers at least one complete

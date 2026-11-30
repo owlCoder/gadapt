@@ -488,9 +488,15 @@ pub enum Mutation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// Policy for how many offspring of a generation undergo population mutation.
 pub enum PopulationMutationRate {
-    /// A random count in `1..=max_mutated_candidates` (default `population_size`).
+    /// A random count in `1..=the effective maximum` — `max_mutated_candidates` when
+    /// set, otherwise the default quota
+    /// `min(round(population_size * 0.5 * population_mutation_fraction), round(population_size * keep_elitism_percentage / 100) - immigration_number - 1)`
+    /// (see [`Options::max_mutated_candidates`]; the same quota formula as the
+    /// Python reference), not `population_size`.
     Random,
-    /// Exactly the fraction `population_mutation_fraction` of the offspring.
+    /// Exactly the effective maximum (the same quota formula as `Random` when
+    /// `max_mutated_candidates` is `None`) — not the raw
+    /// `population_mutation_fraction` of the population.
     Strict,
     /// A count driven by the population's cost diversity.
     CostDiversity,
@@ -520,9 +526,14 @@ pub enum OffspringMutationSelection {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// Policy for how many genes of one offspring are mutated.
 pub enum GeneMutationRate {
-    /// A random count in `1..=max_mutated_variables`.
+    /// A random count in `1..=the effective maximum` (`max_mutated_variables` when
+    /// set, otherwise `round(d * decision_variable_mutation_fraction)`).
     Random,
-    /// Exactly the fraction `decision_variable_mutation_fraction` of the genes.
+    /// Not an exact fraction: the effective maximum is determined first (as under
+    /// `Random`) and the final count is then drawn uniformly in `1..=that maximum` —
+    /// the same two-step draw as the Python reference (the rate determinator
+    /// returns the maximum, the selector then draws a uniform count in
+    /// `1..=maximum`).
     Strict,
     /// A count driven by the columnar diversity of the genes.
     ColumnarDiversity,
@@ -535,7 +546,10 @@ pub enum GeneMutationRate {
 pub enum GeneMutationSelection {
     /// Uniformly at random among the genes with a range.
     Random,
-    /// The most columnar-diverse genes.
+    /// The genes with the **smallest** columnar-diversity coefficient (the least
+    /// diverse columns) are ranked first and favored by the sampling — the same
+    /// direction as the Python reference, where the roulette wheel gives the
+    /// smallest sort key the highest selection probability).
     ColumnarDiversity,
     /// Randomly random or columnar-diversity-based.
     Mixed,
@@ -580,21 +594,26 @@ pub enum MutationCreditAssignment {
     Paired,
 }
 #[derive(Clone, Debug)]
-/// Credit statistics of one mutation operator over the last
-/// `Options::mutation_credit_window` selections, reported in
-/// [`RunResult::operator_credit_summary`].
+/// Credit statistics of one mutation operator, reported in
+/// [`RunResult::operator_credit_summary`]. `selections`, `observations`,
+/// `rewarded` and `withheld` are **lifetime counters** over the whole run
+/// (never decremented); only `recent_mean_reward` is windowed — it is the mean
+/// of the reward deque holding the last `Options::mutation_credit_window`
+/// rewards (one entry per mutated gene, not per selection, so `observations`
+/// can exceed the window size).
 pub struct OperatorCreditSummary {
     /// The operator.
     pub operator: Mutation,
-    /// How often the operator was selected.
+    /// How often the operator was selected (lifetime counter).
     pub selections: usize,
-    /// Credit observations recorded in the window.
+    /// Credit observations recorded (lifetime counter; one per mutated gene with
+    /// a reward entry, so it can exceed the window size).
     pub observations: usize,
-    /// Observations with a positive reward.
+    /// Observations with a positive reward (lifetime counter).
     pub rewarded: usize,
-    /// Observations whose reward was withheld (e.g. censored).
+    /// Observations whose reward was withheld, e.g. censored (lifetime counter).
     pub withheld: usize,
-    /// Mean reward over the recent window.
+    /// Mean reward over the last `Options::mutation_credit_window` entries.
     pub recent_mean_reward: f64,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -605,7 +624,10 @@ pub enum CompensatoryMode {
     Gated,
     /// Always compensate.
     Ungated,
-    /// Compensate with a permuted baseline.
+    /// Compensate with a permuted baseline: the compensated coordinate is a
+    /// uniformly random free coordinate, while the slope is the
+    /// strongest-partner regression slope of the mutated coordinate (all other
+    /// modes apply the slope to the strongest partner itself).
     Permuted,
     /// Compensate with a resampled baseline.
     Resample,
@@ -622,7 +644,12 @@ pub enum DiversityMetric {
     /// and [`DiversityMetric::AffineInvariant`] instead recover to 1.0 when a
     /// positive spread appears after a degenerate first generation.
     LogRelative,
-    /// Linear (absolute) differences.
+    /// Linear (absolute) differences. Code-identical to
+    /// [`DiversityMetric::AffineInvariant`] in both the cost and the columnar
+    /// path (span-normalized differences / half-range ratio) — there is no
+    /// separate absolute-difference metric in the code; kept for configuration
+    /// compatibility. Selecting `Linear` therefore gives the fractional
+    /// (affine-invariant) metric, not absolute differences.
     Linear,
     /// Affine-invariant normalized differences.
     AffineInvariant,
@@ -795,11 +822,15 @@ pub enum FinalReevaluationSamples {
 pub struct FinalReevaluationReport {
     /// Reserved evaluations (`floor(reserve_fraction * max_evaluations)`).
     pub reserve: usize,
-    /// Number of distinct candidates actually re-evaluated (at most `top_k`).
+    /// Number of distinct candidates selected from the final pool for
+    /// re-evaluation (at most `top_k`), in ranking order.
     pub candidates: usize,
-    /// Charged re-evaluations per candidate, in candidate order.
+    /// Planned re-evaluations per candidate, in candidate order. Samples refused
+    /// by the deadline or the budget before any call are not charged (see
+    /// [`Self::evaluations`]) and leave that candidate's [`Self::means`] entry
+    /// `NaN` — the vector is the plan, not the charged count.
     pub samples_per_candidate: Vec<usize>,
-    /// Total objective calls charged to the re-evaluation phase.
+    /// Total objective calls actually charged to the re-evaluation phase.
     pub evaluations: usize,
     /// Mean objective per candidate (`NaN` when no sample of that candidate was valid).
     pub means: Vec<f64>,
@@ -876,13 +907,19 @@ pub struct Options {
     /// least one elite after elitism and immigration.
     pub population_size: usize,
     /// Record the admitted initial population in
-    /// [`RunResult::initial_population`] (default `false`).
+    /// [`RunResult::initial_population`] (default `false`). The snapshot is taken
+    /// from the first cohort: if that whole cohort turns out invalid and is
+    /// discarded (reliability mode), the recorded candidates are the discarded
+    /// first cohort, not the resampled one.
     pub capture_initial_population: bool,
     /// Percentage of the population kept as elites each generation (default
     /// `50.0`); must be in `[0, 100]` and retain at least one candidate.
     pub keep_elitism_percentage: f64,
-    /// Number of parents per crossover (default `None` = automatic: two, or
-    /// three for [`Crossover::Differential`]).
+    /// Number of parents per crossover (default `None` = automatic: the whole mating
+    /// pool, i.e. `keep_count()` parents — the same resolution as the Python
+    /// reference, where `number_of_crossover_parents <= 1` falls back to the kept
+    /// count). `Some(n)` with `n > 1` uses exactly `n`
+    /// parents; `Some(0)`/`Some(1)` fall back to the automatic behaviour.
     pub number_of_crossover_parents: Option<usize>,
     /// Parent selection policy (default [`ParentSelection::Roulette`]).
     pub parent_selection: ParentSelection,
@@ -955,10 +992,18 @@ pub struct Options {
     /// `round(population_size * keep_elitism_percentage / 100)`, not by the
     /// crate-internal elite count `Options::keep_count()`. For odd population sizes combined with
     /// immigration the quota can therefore be 0, in which case no offspring is
-    /// mutated in the whole run.
+    /// mutated in the whole run — except offspring of identical parents, which the
+    /// parent-based offspring selectors still force-mutate (see
+    /// [`Options::must_mutate_for_same_parents`]).
     pub max_mutated_candidates: Option<usize>,
     /// Cap on the number of mutated genes per offspring (default `None` = no
-    /// cap); paired and true-call credit force `Some(1)`.
+    /// explicit cap); paired and true-call credit force `Some(1)`. Under the
+    /// `Random`/`Strict` gene rates the final mutated-gene count never exceeds this
+    /// cap (clamped to the number of mutable coordinates); under the
+    /// `ColumnarDiversity` gene rate the diversity-derived upper bound can exceed
+    /// the cap unless [`Options::strict_mutation_decision_variable_limit`] is set —
+    /// the same rule as the Python reference's `strict_limit` option of the
+    /// columnar-diversity rate determinator).
     pub max_mutated_variables: Option<usize>,
     /// Enforce `max_mutated_variables` as a hard limit even when the diversity
     /// rules would allow more (default `false`).
@@ -972,7 +1017,15 @@ pub struct Options {
     /// in `[0, 1]`.
     pub mutation_focus_exploration_probability: f64,
     /// Force mutation when both crossover parents are identical (default
-    /// `true`).
+    /// `true`). Applies under the parent-based offspring selectors
+    /// ([`OffspringMutationSelection::ParentStructuralDiversity`],
+    /// [`OffspringMutationSelection::ParentCostDiversity`],
+    /// [`OffspringMutationSelection::ParentDiversity`] and the guided branch of
+    /// [`OffspringMutationSelection::Mixed`]); under
+    /// [`OffspringMutationSelection::Random`] (and the random branch of `Mixed`)
+    /// offspring of identical parents are admitted unmutated — the same scoping as
+    /// the Python reference, where the force-mutation list is only built in the
+    /// parent-diversity selectors of the Python reference).
     pub must_mutate_for_same_parents: bool,
     /// Admit only unique offspring: crossover/mutation is retried a fixed
     /// number of times per parent pair (15 attempts during mating, 10 in the
@@ -1143,7 +1196,11 @@ pub struct Options {
     /// every call is charged to [`Options::max_evaluations`] exactly as in the
     /// sequential flow (the last batch is cut to the remaining budget), and
     /// for a fixed [`Options::seed`] the returned [`RunResult`](crate::RunResult)
-    /// is bit-identical for any `n` — only the wall-clock time changes. With
+    /// is bit-identical for any `n` — only the wall-clock time changes. This
+    /// determinism guarantee excludes a set [`Options::timeout`]: per-slot
+    /// deadline checks fire at different wall-clock instants in the batch path
+    /// than in the sequential one (see [`Options::timeout`], which excludes
+    /// timeouts from determinism). With
     /// [`Options::catch_objective_panics`] a panic in a worker thread becomes
     /// the same [`GAError::ObjectivePanic`] as sequentially (the run still
     /// aborts at the first panicking candidate), with one documented
@@ -1167,8 +1224,9 @@ pub struct Options {
     /// assert!(result.objective_evaluations <= 1_000);
     /// ```
     pub evaluation_threads: Option<usize>,
-    /// Opt-in final re-evaluation of the `top_k` distinct individuals of the last
-    /// population for noisy objectives (default `None` = disabled, the historical
+    /// Opt-in final re-evaluation of the `top_k` distinct individuals of the final
+    /// population (the survivors after the last completed generation, in ranking
+    /// order) for noisy objectives (default `None` = disabled, the historical
     /// behavior). When set, `max_evaluations` is required: the search phase runs on
     /// `(1 - reserve_fraction) * max_evaluations` evaluations and stops there, then the
     /// selected candidates are re-evaluated through the objective (every call is
@@ -1633,7 +1691,9 @@ pub enum Termination {
     DiscreteSpaceExhausted,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-/// Non-fatal warnings collected in [`RunResult::warnings`].
+/// Non-fatal warnings collected in [`RunResult::warnings`]. The enum is not
+/// `#[non_exhaustive]`; new variants may be added in any release, so downstream
+/// code that matches on it should include a wildcard arm.
 pub enum RunWarning {
     /// A boundary probe returned a non-finite value and was discarded.
     InvalidBoundaryProbe,

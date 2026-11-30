@@ -19,7 +19,10 @@ pub struct CandidateView<'a> {
     /// Structural (value-space) distance between the candidate's two parents
     /// (per-variable difference normalized by the variable span, averaged,
     /// capped at 1.0); 1.0 for initial or immigrant candidates, which have no
-    /// parents.
+    /// parents. Rounded to 8 decimal places (`round(x, 8)`, Python parity), so
+    /// distances below 5e-9 are reported as exactly `0.0` — which also makes
+    /// near-identical parents count as "identical" for
+    /// [`Options::must_mutate_for_same_parents`].
     pub parent_distance: f64,
 }
 
@@ -78,12 +81,18 @@ pub struct GenerationView<'a> {
 /// Build fresh operator state once per execution, after configuration validation.
 pub trait GeneticFactory<'a> {
     /// Build the operator set for one execution. Called once per
-    /// [`GA::execute`](crate::GA::execute), after configuration validation.
+    /// [`GA::execute`](crate::GA::execute), after configuration validation and after
+    /// the two boundary probes (`Options::probe_cost_function`, charged to the
+    /// budget when enabled), but before the initial population and every
+    /// generation.
     ///
     /// # Errors
-    /// Returns [`GAError::Configuration`] to abort the run before any
-    /// objective call when the factory cannot honor the given `options` and
-    /// `variables`.
+    /// Returns [`GAError::Configuration`] to abort the run when the factory cannot
+    /// honor the given `options` and `variables`. With `probe_cost_function = true`
+    /// (the default) the two probe calls have already been charged when the factory
+    /// runs, so a failing factory aborts after those two objective calls, not
+    /// strictly before the first one (the Python reference builds its operator
+    /// objects in the executor constructor, before any objective call).
     fn build(
         &mut self,
         options: &Options,
@@ -110,7 +119,10 @@ pub trait GeneticHooks {
 
     /// Override the number of immigrants for the next generation, or `None` to
     /// keep `_default` (derived from `Options::immigration_number` and adaptive
-    /// immigration). The result must not exceed the population size.
+    /// immigration). The result must be **smaller than the elite count**
+    /// `Options::keep_count()` (the population share kept by elitism, default half
+    /// the population) — the run aborts with [`GAError::Configuration`] otherwise;
+    /// the population size is not the enforced bound.
     fn immigration_count(
         &mut self,
         _ranked: &[CandidateView<'_>],

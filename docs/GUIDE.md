@@ -74,9 +74,13 @@ assert!(fr.reserve_fraction > 0.0 && fr.reserve_fraction < 1.0 && fr.top_k >= 1)
 - Requires `max_evaluations = Some(B)`. The reserve is
   `floor(reserve_fraction * B)`; the search phase runs on the remaining
   `B - reserve` calls and stops there.
-- The `top_k` distinct best candidates of the final pool (plain GA: the last
-  generation; portfolio: all points seen during the run) are re-evaluated
-  through the objective inside the reserve; every call is charged.
+- The `top_k` distinct best candidates of the final pool (plain GA: the final
+  population after the last completed generation; portfolio: all points seen
+  during the run) are re-evaluated through the objective inside the reserve;
+  every call is charged — unless `cache_evaluations` is on and the point is
+  already cached, in which case the sample is served from the cache for free
+  (if every sample is a cache hit, the phase charges nothing and
+  `RunWarning::FinalReevaluationAllCacheHits` is reported).
 - `Fixed(r)` requires `top_k * r <= reserve`; `SplitReserve` splits the reserve
   evenly over the candidates actually re-evaluated (requires
   `reserve >= top_k`). Invalid combinations are rejected with

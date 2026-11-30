@@ -389,6 +389,10 @@ impl<'a> GA<'a> {
 
     /// Audit a single-solve objective with an independent, exclusive counter.
     /// Each callback must advance it exactly once, including a failed solve.
+    /// Once the audit fails, the counter is marked failed for the rest of this
+    /// `GA` instance's lifetime: every later `execute()` returns
+    /// [`GAError::Evaluation`] before any objective call, even after the user
+    /// fixes the counter — create a new `GA` to run again.
     pub fn set_evaluation_counter<C: Fn() -> usize + 'a>(
         &mut self,
         audit: C,

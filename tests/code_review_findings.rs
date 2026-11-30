@@ -258,8 +258,10 @@ fn final_reevaluation_warning_not_fired_when_deadline_refuses_samples() {
 #[test]
 fn portfolio_reports_ga_arm_error_after_served_calls() {
     use gadapt::{ConstraintMethod, Options};
-    let mut ga_options = Options::default();
-    ga_options.constraint_handling = Some(ConstraintMethod::FeasibilityRules);
+    let ga_options = Options {
+        constraint_handling: Some(ConstraintMethod::FeasibilityRules),
+        ..Options::default()
+    };
     let params = PortfolioParams {
         seed: 3,
         max_evaluations: 300,
@@ -301,9 +303,11 @@ fn portfolio_reports_ga_arm_error_after_served_calls() {
 #[test]
 fn portfolio_validates_ga_options_against_the_search_budget() {
     use gadapt::Options;
-    let mut ga_options = Options::default();
-    ga_options.population_size = 128;
-    ga_options.upstream_budget_semantics = true;
+    let ga_options = Options {
+        population_size: 128,
+        upstream_budget_semantics: true,
+        ..Options::default()
+    };
     let params = PortfolioParams {
         seed: 5,
         max_evaluations: 150,

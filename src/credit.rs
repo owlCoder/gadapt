@@ -11,7 +11,12 @@ use crate::rng::Rng;
 /// never treated as success.
 pub enum PhysicalStatus {
     /// Every scenario was measured with zero violation: verified feasible for
-    /// the whole registered suite.
+    /// the whole registered suite. The library checks the call count against the
+    /// registered suite size and every measured violation (see
+    /// [`PhysicalObservation::validate`]); it does not match the reported
+    /// scenario ids against the registered suite by name — an adapter that
+    /// reports each registered scenario exactly once (with zero violation) gets
+    /// the full-suite certification, anything else is a caller-side contract.
     VerifiedFeasible,
     /// At least one scenario was measured with a positive violation.
     MeasuredInfeasible,
@@ -195,11 +200,13 @@ impl VerifiedCallRateBandit {
     /// Record one observation for `arm`, validated against the scenario count.
     ///
     /// # Errors
-    /// Returns [`GAError::Configuration`] for an unknown arm, invalid feedback
-    /// (see [`PhysicalObservation::validate`]), or counter overflow, and
-    /// [`GAError::Evaluation`] when the paid call count is inconsistent (zero,
-    /// more than the scenario count, or a verified-feasible status without a
-    /// complete batch).
+    /// Returns [`GAError::Configuration`] for an unknown arm or invalid feedback
+    /// (see [`PhysicalObservation::validate`] — that validation already rejects
+    /// an inconsistent paid call count, wrong lengths, duplicate/empty ids or
+    /// non-finite violations, so those cases never reach the bandit's own
+    /// `GAError::Evaluation` branch, which is reachable only through the
+    /// crate-private `observe_classified`). Returns `GAError::Evaluation` only
+    /// for the internal counter inconsistency of that private path.
     pub fn observe(&mut self, arm: usize, feedback: &PhysicalObservation) -> Result<(), GAError> {
         feedback.validate(self.scenario_count)?;
         self.observe_classified(arm, feedback.status, feedback.actual_calls)

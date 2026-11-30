@@ -221,8 +221,9 @@ impl PortfolioParams {
     /// The stability portfolio preset `pf:smin=0.4,chunk=400,lm=4`, including its reference
     /// GA options template ([`s1_ga_options`]). This is **opt-in**: [`PortfolioParams::default`] is
     /// unchanged. `seed` and `max_evaluations` are the run-specific arguments; every GA restart
-    /// still overrides the template's `seed`/`max_evaluations` (`mix(seed, 200 + k)` and the full
-    /// budget), exactly as in the prototype.
+    /// still overrides the template's `seed`/`max_evaluations` (`mix(seed, 200 + k)` and the
+    /// search budget — `max_evaluations - reserve` when [`PortfolioParams::final_reevaluation`]
+    /// is set, otherwise the full `max_evaluations`), exactly as in the prototype.
     ///
     /// # Examples
     ///
