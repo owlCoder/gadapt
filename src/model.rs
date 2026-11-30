@@ -678,8 +678,12 @@ pub enum ExitCriterion {
     /// With [`Options::cache_evaluations`] enabled, cache hits are not charged, so a
     /// population that only produces cache hits would never spend the budget; after 20
     /// consecutive generations without a single charged evaluation the run therefore
-    /// also terminates with [`Termination::NoProgress`]. With the cache off (the
-    /// default) a cache-hit-only streak is not an exit reason.
+    /// also terminates with [`Termination::NoProgress`]. The same 20-generation streak
+    /// terminates the run with the cache off (the default) when a generation attempts
+    /// no evaluation at all (e.g. `keep_elitism_percentage = 100` with zero immigration,
+    /// where no offspring is produced) — otherwise the budget could never be spent.
+    /// This matches the Python reference, where 20 generations without a new charged
+    /// evaluation exit as `no_new_evaluations`.
     Evaluations,
 }
 /// Opt-in final re-evaluation of the best candidates, for noisy (stochastic)
@@ -1055,7 +1059,9 @@ pub struct Options {
     /// spend its budget; after 20 consecutive generations without a charged evaluation
     /// the run therefore terminates with [`Termination::NoProgress`] (in the Python
     /// reference, where the cache exists only in reliability mode, the same situation
-    /// exits as `no_new_evaluations`).
+    /// exits as `no_new_evaluations`). The same streak also terminates the run with
+    /// the cache off when a generation attempts no evaluation at all (e.g. 100%
+    /// elitism with zero immigration).
     pub cache_evaluations: bool,
     /// Certify absence of an acceptable candidate over a small discrete grid
     /// (default `false`); requires `reliability_mode`.
@@ -1615,7 +1621,11 @@ pub enum Termination {
     Timeout,
     /// No valid evaluation was retained.
     NoValidEvaluations,
-    /// No admissible offspring could be produced within the attempt limits.
+    /// No admissible offspring could be produced within the attempt limits, or 20
+    /// consecutive generations passed without a single charged evaluation (a
+    /// cache-hit-only streak with [`Options::cache_evaluations`], or a generation
+    /// that attempts no evaluation at all with the cache off — see
+    /// [`ExitCriterion::Evaluations`]).
     NoProgress,
     /// The external exit callback (or a hooks `exit`) requested a stop.
     ExternalStop,

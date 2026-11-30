@@ -676,7 +676,11 @@ fn spawn_ga_arm(
             if let Err(e) =
                 ga.execute_with_initial_stop(Some(&|| st_initial.load(Ordering::SeqCst)))
             {
+                // A failed run is fatal for the arm: store the error and stop, so
+                // the caller reports it instead of restarting the arm (each restart
+                // would burn another objective call and inflate `ga_restarts`).
                 *err.lock().unwrap() = Some(e.to_string());
+                break;
             }
             if forwarded.load(Ordering::SeqCst) == 0 {
                 idle += 1;
@@ -913,6 +917,9 @@ struct Scheduler<'a, F> {
     /// Set when at least one batch was actually dispatched to worker threads;
     /// reported as [`PortfolioResult::evaluation_threads_used`].
     batch_dispatched: bool,
+    /// Fatal GA-arm error store, shared with the worker; when it holds an error the
+    /// scheduler stops serving (the run will be aborted with that error after join).
+    ga_err: &'a std::sync::Mutex<Option<String>>,
 }
 
 /// One archived served point: `(domain x, unit-cube y, observed f)`.
@@ -951,6 +958,12 @@ impl<F: FnMut(&[f64]) -> f64> Scheduler<'_, F> {
         let mut slice_start_best = f64::INFINITY;
         let mut slice_start_calls = 0usize;
         while self.rec.remaining(self.search_budget) > 0 {
+            // A failed GA run is fatal for the whole portfolio: stop serving
+            // immediately instead of spending the rest of the budget on the CMA
+            // arm; the stored error is returned after the worker joins.
+            if self.ga_err.lock().unwrap().is_some() {
+                break;
+            }
             if slice_left == 0 {
                 let total = self.ga.calls + self.cma.calls;
                 slice_arm = if total < p.warm.saturating_mul(2) {
@@ -1272,10 +1285,20 @@ fn validate(variables: &[Variable], p: &PortfolioParams) -> Result<(), Portfolio
     // Effective GA options are validated by the same engine contract as `GA::execute`
     // (options, variables/dimensions, objective evidence), before the worker is spawned and
     // before any real objective call. The portfolio GA arm uses a plain callback: no
-    // independent counter, no scenarios.
+    // independent counter, no scenarios. The arm always runs on the search budget
+    // `max_evaluations - reserve` (the opt-in final re-evaluation carves the reserve
+    // out first), so the template is validated against that same budget — validating
+    // it against the full budget could let a template that is only invalid at the
+    // search budget (e.g. `upstream_budget_semantics` with a large population) pass
+    // here and fail inside the worker after real objective calls were already spent.
+    let reserve = p
+        .final_reevaluation
+        .as_ref()
+        .map(|cfg| cfg.reserve(p.max_evaluations));
+    let search_budget = p.max_evaluations - reserve.unwrap_or(0);
     let mut template = p.ga_options.clone();
     template.seed = mix(p.seed, 200);
-    template.max_evaluations = Some(p.max_evaluations);
+    template.max_evaluations = Some(search_budget);
     crate::engine::resolve_options(
         &template,
         variables,
@@ -1455,6 +1478,7 @@ where
                 threads,
                 batch,
                 batch_dispatched: false,
+                ga_err: &err,
             };
             scheduler.run();
             batch_dispatched = scheduler.batch_dispatched;
@@ -1462,20 +1486,23 @@ where
         // Final re-evaluation on the calling thread, after the scheduler loop. The
         // GA worker may still be parked on its channel, but no further point is
         // served, so the objective call sequence is exactly: search calls, then the
-        // re-evaluation calls below.
-        if let Some(cfg) = &params.final_reevaluation {
-            let arch = archive.take().unwrap_or_default();
-            reeval_outcome = Some(portfolio_final_reevaluation(
-                &mut *objective,
-                &mut rec,
-                params,
-                arch,
-                cfg,
-                reserve.unwrap_or(0),
-                threads,
-                batch,
-                &mut batch_dispatched,
-            ));
+        // re-evaluation calls below. Skipped when the GA arm already failed fatally
+        // (the run is aborted with that error below, no reserve is spent).
+        if err.lock().unwrap().is_none() {
+            if let Some(cfg) = &params.final_reevaluation {
+                let arch = archive.take().unwrap_or_default();
+                reeval_outcome = Some(portfolio_final_reevaluation(
+                    &mut *objective,
+                    &mut rec,
+                    params,
+                    arch,
+                    cfg,
+                    reserve.unwrap_or(0),
+                    threads,
+                    batch,
+                    &mut batch_dispatched,
+                ));
+            }
         }
     }));
     // Always cancel and join the GA arm, even if the scheduler itself panicked.
@@ -1487,12 +1514,16 @@ where
         Ok(counts) => counts,
         Err(msg) => return Err(PortfolioError::ArmPanic(msg)),
     };
-    if ga_calls == 0 && params.max_evaluations > 0 {
-        if let Some(e) = err.lock().unwrap().take() {
-            return Err(PortfolioError::Configuration(format!(
-                "GA arm stopped before any evaluation: {e}"
-            )));
-        }
+    // A stored GA-arm error is always fatal: it is reported whether or not the arm
+    // served objective calls before failing (an invalid configuration detectable
+    // only at the first callback must not come back as a silently "successful" run
+    // with phantom restarts).
+    if let Some(e) = err.lock().unwrap().take() {
+        return Err(PortfolioError::Configuration(if ga_calls == 0 {
+            format!("GA arm stopped before any evaluation: {e}")
+        } else {
+            format!("GA arm failed after {ga_calls} served evaluations: {e}")
+        }));
     }
     let mut result = PortfolioResult {
         evaluations: rec.n,
@@ -1813,6 +1844,7 @@ mod tests {
             point: None,
         };
         let restarts = Arc::new(AtomicUsize::new(0));
+        let ga_err = std::sync::Mutex::new(None);
         let mut ga = GaArm {
             req: Some(req_rx),
             resp: Some(resp_tx),
@@ -1848,6 +1880,7 @@ mod tests {
             threads: 1,
             batch: None,
             batch_dispatched: false,
+            ga_err: &ga_err,
         }
         .run();
         assert_eq!(rec.n, 1_000);

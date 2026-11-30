@@ -5,7 +5,8 @@
 //! the code (`src/model.rs`, `src/diversity.rs`, `src/mutation.rs`).
 
 use gadapt::{
-    ExitCriterion, FinalReevaluation, FinalReevaluationSamples, RunWarning, Termination, GA,
+    ExitCriterion, FinalReevaluation, FinalReevaluationSamples, PortfolioError, PortfolioParams,
+    RunWarning, Termination, Variable, GA,
 };
 use std::cell::Cell;
 
@@ -126,4 +127,215 @@ fn final_reevaluation_without_cache_charges_the_reserve_and_does_not_warn() {
         .warnings
         .contains(&RunWarning::FinalReevaluationAllCacheHits));
     assert!(result.objective_evaluations <= 100);
+}
+
+/// `ExitCriterion::Evaluations` + cache off + `keep_elitism_percentage = 100` (and
+/// zero immigration) produces generations that attempt no evaluation at all, so the
+/// budget can never be spent. The 20-generation no-progress streak must terminate the
+/// run with `Termination::NoProgress` (the Python reference exits
+/// `no_new_evaluations` in the same situation) instead of spinning until the timeout,
+/// the exit callback, or a generation limit.
+#[test]
+fn evaluations_criterion_full_elitism_without_cache_terminates() {
+    let generations = Cell::new(0usize);
+    let mut ga = GA::new(|xs: &[f64]| xs[0] * xs[0]);
+    ga.add(-1.0, 1.0, None).unwrap();
+    ga.options.population_size = 4;
+    ga.options.keep_elitism_percentage = 100.0;
+    ga.options.immigration_number = 0;
+    ga.options.max_evaluations = Some(50);
+    ga.options.cache_evaluations = false;
+    ga.options.exit_criterion = ExitCriterion::Evaluations;
+    ga.options.timeout = None;
+    ga.options.number_of_generations = None;
+    // Safety net only: before the fix this callback is the only thing that stops
+    // the run (ExternalStop at the cap).
+    ga.set_exit_callback(|| {
+        let n = generations.get() + 1;
+        generations.set(n);
+        n >= 25_000
+    });
+    let result = ga.execute().unwrap();
+    assert_eq!(result.termination_reason, Termination::NoProgress);
+    // Only the two boundary probes and the initial cohort were charged.
+    assert_eq!(result.objective_evaluations, 6);
+    assert!(
+        generations.get() < 25_000,
+        "the exit callback must not be what stopped the run"
+    );
+}
+
+/// The `final_reevaluation` pool is the **final population** (the survivors after the
+/// last completed generation), not the elite cohort that entered the last generation.
+/// On a deterministic objective the returned point must therefore not be worse than
+/// the best point the run itself evaluated (the incumbent always survives into the
+/// final population, so it is re-evaluated and can win).
+#[test]
+fn final_reevaluation_pool_is_the_final_population() {
+    for seed in [7u64, 31, 42, 48, 72, 99] {
+        let best_seen = std::cell::Cell::new(f64::INFINITY);
+        let result = {
+            let mut ga = GA::new(|xs: &[f64]| {
+                let f = xs.iter().map(|x| x * x).sum::<f64>();
+                if f < best_seen.get() {
+                    best_seen.set(f);
+                }
+                f
+            });
+            ga.add(-5.0, 5.0, None).unwrap();
+            ga.add(-5.0, 5.0, None).unwrap();
+            ga.options.population_size = 8;
+            ga.options.exit_criterion = ExitCriterion::Generations;
+            ga.options.number_of_generations = Some(6);
+            ga.options.timeout = None;
+            ga.options.max_evaluations = Some(400);
+            ga.options.final_reevaluation = Some(FinalReevaluation {
+                reserve_fraction: 0.25, // reserve = 100
+                top_k: 4,
+                samples: FinalReevaluationSamples::SplitReserve,
+            });
+            ga.options.seed = seed;
+            ga.execute().unwrap()
+        };
+        let report = result.final_reevaluation.expect("report present");
+        let wi = report.winner.expect("deterministic objective has a winner");
+        let returned = report.winner_mean.unwrap();
+        assert!(
+            returned <= best_seen.get() * (1.0 + 1e-12) + 1e-12,
+            "seed {seed}: returned winner mean {returned} is worse than the best evaluated \
+             point {} (pool must be the final population, not a stale generation)",
+            best_seen.get()
+        );
+        assert_eq!(result.best_objective, Some(report.means[wi]));
+    }
+}
+
+/// `RunWarning::FinalReevaluationAllCacheHits` means every planned re-evaluation
+/// sample was served from the evaluation cache. When the wall-clock deadline refuses
+/// all samples instead (no sample attempted, no cache hit, all means `NaN`), the
+/// warning must NOT fire — the phase measured nothing, but nothing was cached either.
+#[test]
+fn final_reevaluation_warning_not_fired_when_deadline_refuses_samples() {
+    let mut ga = GA::new(|xs: &[f64]| {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        xs[0] * xs[0] + xs[1] * xs[1]
+    });
+    ga.add(-1.0, 1.0, None).unwrap();
+    ga.add(-1.0, 1.0, None).unwrap();
+    ga.options.population_size = 8;
+    ga.options.exit_criterion = ExitCriterion::Evaluations;
+    ga.options.max_evaluations = Some(2_000);
+    ga.options.cache_evaluations = true;
+    ga.options.timeout = Some(std::time::Duration::from_millis(300));
+    ga.options.final_reevaluation = Some(FinalReevaluation {
+        reserve_fraction: 0.2, // reserve = 400
+        top_k: 3,
+        samples: FinalReevaluationSamples::Fixed(2),
+    });
+    ga.options.seed = 11;
+    let result = ga.execute().unwrap();
+    assert_eq!(result.termination_reason, Termination::Timeout);
+    let report = result.final_reevaluation.expect("report present");
+    // The deadline expired before the re-evaluation phase: nothing was charged,
+    // nothing was a cache hit, no winner.
+    assert_eq!(report.evaluations, 0);
+    assert!(report.means.iter().all(|m| m.is_nan()));
+    assert!(report.winner.is_none());
+    assert!(
+        !result
+            .warnings
+            .contains(&RunWarning::FinalReevaluationAllCacheHits),
+        "deadline-refused samples are not cache hits: {:?}",
+        result.warnings
+    );
+}
+
+/// A `GAError` raised by the portfolio GA arm after it already served objective calls
+/// (here: the objective returns `Fitness::Scalar` while `ga_options.constraint_handling`
+/// is `Some(..)`, detectable only at the first callback) must be reported as
+/// `PortfolioError::Configuration` — not swallowed into a silently "successful" run
+/// with phantom restarts.
+#[test]
+fn portfolio_reports_ga_arm_error_after_served_calls() {
+    use gadapt::{ConstraintMethod, Options};
+    let mut ga_options = Options::default();
+    ga_options.constraint_handling = Some(ConstraintMethod::FeasibilityRules);
+    let params = PortfolioParams {
+        seed: 3,
+        max_evaluations: 300,
+        ga_options,
+        ..PortfolioParams::default()
+    };
+    let vars = [
+        Variable::new(0.0, 1.0, None).unwrap(),
+        Variable::new(0.0, 1.0, None).unwrap(),
+    ];
+    let mut calls = 0usize;
+    let result = gadapt::run_portfolio(
+        &mut |x: &[f64]| {
+            calls += 1;
+            x.iter().map(|v| v * v).sum::<f64>()
+        },
+        &vars,
+        &params,
+    );
+    match result {
+        Err(PortfolioError::Configuration(msg)) => {
+            assert!(msg.contains("GA arm"), "unexpected message: {msg}");
+            assert!(
+                msg.contains("Fitness::Scalar") || msg.contains("constraint_handling"),
+                "the underlying GA error must be preserved: {msg}"
+            );
+        }
+        other => panic!("expected Err(PortfolioError::Configuration), got {other:?}"),
+    }
+    // The scheduler stops as soon as the arm failed: the budget is not burned.
+    assert!(calls < 300, "calls after a fatal arm error: {calls}");
+}
+
+/// The GA-arm options template is validated against the budget the arm actually runs
+/// on (`max_evaluations - reserve` when `final_reevaluation` is set), so a template that
+/// is only invalid at the search budget (`upstream_budget_semantics` requires
+/// `max_evaluations >= population_size`) is rejected with
+/// `PortfolioError::Configuration` **before the first objective call**.
+#[test]
+fn portfolio_validates_ga_options_against_the_search_budget() {
+    use gadapt::Options;
+    let mut ga_options = Options::default();
+    ga_options.population_size = 128;
+    ga_options.upstream_budget_semantics = true;
+    let params = PortfolioParams {
+        seed: 5,
+        max_evaluations: 150,
+        final_reevaluation: Some(FinalReevaluation {
+            reserve_fraction: 0.5, // search budget = 75 < population_size 128
+            top_k: 2,
+            samples: FinalReevaluationSamples::SplitReserve,
+        }),
+        ga_options,
+        ..PortfolioParams::default()
+    };
+    let vars = [
+        Variable::new(0.0, 1.0, None).unwrap(),
+        Variable::new(0.0, 1.0, None).unwrap(),
+    ];
+    let mut calls = 0usize;
+    let result = gadapt::run_portfolio(
+        &mut |x: &[f64]| {
+            calls += 1;
+            x.iter().map(|v| v * v).sum::<f64>()
+        },
+        &vars,
+        &params,
+    );
+    match result {
+        Err(PortfolioError::Configuration(msg)) => {
+            assert!(
+                msg.contains("ga_options") && msg.contains("population size"),
+                "unexpected message: {msg}"
+            );
+        }
+        other => panic!("expected Err(PortfolioError::Configuration), got {other:?}"),
+    }
+    assert_eq!(calls, 0, "rejection must happen before any objective call");
 }

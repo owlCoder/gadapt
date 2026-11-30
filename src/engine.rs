@@ -806,10 +806,6 @@ impl<'a> GA<'a> {
         let mut population = Vec::with_capacity(options.population_size);
         let mut spare = Vec::with_capacity(options.population_size);
         let mut global_seen: HashSet<Vec<u64>> = HashSet::new();
-        // Elites of the last started generation, for the opt-in final re-evaluation
-        // (the same view `GeneticHooks::exit` reports for that generation). Only
-        // allocated when the option is enabled.
-        let mut last_gen: Option<Vec<Candidate>> = None;
 
         let mut initial_population = options.capture_initial_population.then(Vec::new);
         let mut invalid_population_resamples = 0;
@@ -1016,16 +1012,14 @@ impl<'a> GA<'a> {
             if let Some(reason) = stop {
                 break 'run reason;
             }
-            // With the Evaluations criterion the run otherwise exits only on the
-            // budget, timeout, exit callback, or generation limit (as upstream).
-            // When caching is on, a streak of cache-hit-only generations means
-            // the budget can no longer be spent, so the idle streak terminates
-            // the run there as well (the Python reference exits
-            // "no_new_evaluations" in the same situation).
-            if idle >= 20
-                && (options.exit_criterion != ExitCriterion::Evaluations
-                    || options.cache_evaluations)
-            {
+            // A streak of generations without a single charged evaluation means
+            // the budget can no longer be spent: with the cache on those are
+            // cache-hit-only generations, with the cache off a generation that
+            // produces no offspring to evaluate at all (e.g. 100% elitism with
+            // zero immigration). Either way the run terminates here instead of
+            // spinning (the Python reference exits "no_new_evaluations" in the
+            // same situation).
+            if idle >= 20 {
                 break 'run Termination::NoProgress;
             }
 
@@ -1037,9 +1031,6 @@ impl<'a> GA<'a> {
             } else {
                 Vec::new()
             };
-            if reeval.is_some() {
-                last_gen = Some(elites.to_vec());
-            }
             let mut cost_diversity = diversity::cost(
                 elites,
                 options.cost_diversity_metric,
@@ -1747,7 +1738,8 @@ impl<'a> GA<'a> {
         };
         // Opt-in final re-evaluation phase: restore the full budget (the reserve was
         // carved out of `options`/`record` above) and re-evaluate the top-k distinct
-        // individuals of the last started generation through the objective. Every
+        // individuals of the final population (the survivors after the last
+        // completed generation, in ranking order) through the objective. Every
         // re-evaluation call is charged, so `max_evaluations` is never exceeded.
         let mut reeval_report: Option<FinalReevaluationReport> = None;
         let mut reeval_winner: Option<Candidate> = None;
@@ -1755,8 +1747,8 @@ impl<'a> GA<'a> {
             options.max_evaluations = Some(budget);
             record.max_evaluations = Some(budget);
             let reserve = cfg.reserve(budget);
-            let pool = last_gen.unwrap_or_else(|| population.clone());
-            let (report, winner) = self.run_final_reevaluation(
+            let pool = population.clone();
+            let (report, winner, all_cache_hits) = self.run_final_reevaluation(
                 &mut record,
                 &options,
                 &vars,
@@ -1772,9 +1764,11 @@ impl<'a> GA<'a> {
                 record.best = Some(winner.clone());
                 reeval_winner = Some(winner);
             }
-            if options.cache_evaluations && report.candidates > 0 && report.evaluations == 0 {
-                // Every re-evaluation sample was a cache hit: the phase measured
-                // no new objective calls on (possibly noisy) objectives.
+            if all_cache_hits {
+                // Every planned re-evaluation sample was served from the evaluation
+                // cache: the phase measured no new objective calls on (possibly
+                // noisy) objectives. Samples refused by the deadline or the budget
+                // do not count as cache hits.
                 record
                     .warnings
                     .push(RunWarning::FinalReevaluationAllCacheHits);
@@ -1824,11 +1818,13 @@ impl<'a> GA<'a> {
 
     /// Opt-in final re-evaluation phase; see [`Options::final_reevaluation`].
     ///
-    /// `pool` holds the last started generation (elites in ranking order). The
-    /// `top_k` distinct individuals (by value bits) are re-evaluated through the
-    /// objective — every call charged to `record`, whose budget was restored to the
-    /// full `max_evaluations` — and the candidate with the smallest mean objective
-    /// (feasible candidates first, first on ties) is returned as the winner.
+    /// `pool` holds the final population (survivors of the last completed
+    /// generation, in ranking order). The `top_k` distinct individuals (by value
+    /// bits) are re-evaluated through the objective — every call charged to
+    /// `record`, whose budget was restored to the full `max_evaluations` — and the
+    /// candidate with the smallest mean objective (feasible candidates first, first
+    /// on ties) is returned as the winner. Returns whether every planned sample was
+    /// served from the evaluation cache (all cache hits, none refused).
     #[allow(clippy::too_many_arguments)]
     fn run_final_reevaluation(
         &mut self,
@@ -1840,7 +1836,7 @@ impl<'a> GA<'a> {
         reserve: usize,
         batch_threads: Option<usize>,
         batch_dispatched: &mut bool,
-    ) -> Result<(FinalReevaluationReport, Option<Candidate>), GAError> {
+    ) -> Result<(FinalReevaluationReport, Option<Candidate>, bool), GAError> {
         let mut seen = HashSet::new();
         let mut cands: Vec<Vec<f64>> = Vec::with_capacity(cfg.top_k);
         for c in pool {
@@ -1866,6 +1862,12 @@ impl<'a> GA<'a> {
         let mut means = vec![f64::NAN; k];
         let mut mean_violations = vec![f64::NAN; k];
         let mut evaluations = 0usize;
+        // Samples that passed the budget/deadline pre-check (`attempted`) and
+        // samples actually served (`served`; cache hits included). A sample is a
+        // cache hit exactly when it was served without being charged.
+        let planned: usize = samples.iter().sum();
+        let mut attempted = 0usize;
+        let mut served = 0usize;
         if let Some(threads) = batch_threads {
             // Batch path: the re-evaluation is a pure batch meta over the
             // (candidate, sample) pairs — collect them in the fixed order,
@@ -1903,6 +1905,11 @@ impl<'a> GA<'a> {
                 false,
             )?;
             evaluations = record.evaluations - before;
+            attempted = pending.len();
+            served = pending
+                .iter()
+                .filter(|p| p.candidate.evaluation_complete)
+                .count();
             let mut idx = 0usize;
             for (i, _) in cands.iter().enumerate() {
                 let mut sum = 0.0;
@@ -1934,6 +1941,7 @@ impl<'a> GA<'a> {
                     if record.at_budget() || start_expired(record.start, options) {
                         break;
                     }
+                    attempted += 1;
                     let mut c = Candidate::new(values.clone());
                     let before = record.evaluations;
                     self.objective.evaluate(
@@ -1944,6 +1952,9 @@ impl<'a> GA<'a> {
                         EvaluationRole::Auxiliary,
                     )?;
                     evaluations += record.evaluations - before;
+                    if c.evaluation_complete {
+                        served += 1;
+                    }
                     if c.valid && c.evaluation_complete {
                         sum += c.objective;
                         vsum += c.violation;
@@ -1981,7 +1992,15 @@ impl<'a> GA<'a> {
             winner,
             winner_mean,
         };
-        Ok((report, winner_candidate))
+        // All planned samples attempted, all served, none charged: every sample
+        // was a cache hit (a deadline/budget refusal would leave a sample
+        // unserved or unattempted).
+        let all_cache_hits = options.cache_evaluations
+            && planned > 0
+            && attempted == planned
+            && served == attempted
+            && evaluations == 0;
+        Ok((report, winner_candidate, all_cache_hits))
     }
 }
 

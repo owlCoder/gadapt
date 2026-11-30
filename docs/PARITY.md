@@ -114,8 +114,11 @@ Each item below is a deliberate, documented deviation of the native port.
    evaluation cache exists only in reliability mode (`reliability_cache_evaluations`),
    where 20 consecutive generations without a new charged evaluation already exit the
    run (`no_new_evaluations`); the native `cache_evaluations` can also be combined with
-   `ExitCriterion::Evaluations`, so there the same 20-generation cache-hit-only streak
-   terminates the run with `Termination::NoProgress`.
+   `ExitCriterion::Evaluations`, so there the same 20-generation streak without a
+   charged evaluation terminates the run with `Termination::NoProgress` — with the
+   cache on via cache hits, with the cache off when a generation attempts no
+   evaluation at all (e.g. `keep_elitism_percentage = 100` with zero immigration,
+   where no offspring is produced), which would otherwise never spend the budget.
 8. **Mutation quota.** When `max_mutated_candidates` is `None`, the maximum number of
    mutated offspring per generation is
    `min(round(population_size * 0.5 * population_mutation_fraction), round(population_size * keep_elitism_percentage / 100) - immigration_number - 1)`
