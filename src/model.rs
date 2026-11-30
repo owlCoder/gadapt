@@ -1683,8 +1683,7 @@ pub enum Termination {
     Timeout,
     /// No valid evaluation was retained.
     NoValidEvaluations,
-    /// No admissible offspring could be produced within the attempt limits, or 20
-    /// consecutive generations passed without a single charged evaluation (a
+    /// 20 consecutive generations passed without a single charged evaluation (a
     /// cache-hit-only streak with [`Options::cache_evaluations`], or a generation
     /// that attempts no evaluation at all with the cache off — see
     /// [`ExitCriterion::Evaluations`]).
