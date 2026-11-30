@@ -272,3 +272,52 @@ fn run_result_reports_one_thread_by_default() {
         assert_eq!(r.evaluation_threads_fallback, None, "threads={threads:?}");
     }
 }
+
+/// `RunResult::best_objective` is the best complete valid search evaluation of
+/// the whole run (never lost by a later generation); the two boundary probes
+/// count only with `reliability_mode` or `acceptable_cost`.
+#[test]
+fn best_objective_is_the_best_search_evaluation_and_probes_count_only_when_tracked() {
+    use std::cell::RefCell;
+    for seed in 0..40u64 {
+        for (budget, acceptable) in [(5usize, None), (37, None), (200, None), (200, Some(-1.0))] {
+            // (best over search points, best over every call including the probes)
+            let seen = RefCell::new((f64::INFINITY, f64::INFINITY));
+            let result = {
+                let mut ga = gadapt::GA::new(|xs: &[f64]| {
+                    // Rastrigin-like: the box corners are good, so a probe can beat
+                    // every early search point.
+                    let f: f64 = xs
+                        .iter()
+                        .map(|x| 4.0 - x * x + 3.0 * (6.0 * x).cos().abs())
+                        .sum();
+                    let probe = xs.iter().all(|&x| x == -2.0) || xs.iter().all(|&x| x == 2.0);
+                    let mut s = seen.borrow_mut();
+                    if !probe && f < s.0 {
+                        s.0 = f;
+                    }
+                    if f < s.1 {
+                        s.1 = f;
+                    }
+                    f
+                });
+                for _ in 0..2 {
+                    ga.add(-2.0, 2.0, None).unwrap();
+                }
+                ga.options.population_size = 4;
+                ga.options.max_evaluations = Some(budget);
+                ga.options.acceptable_cost = acceptable;
+                ga.options.timeout = None;
+                ga.options.seed = seed;
+                ga.execute().unwrap()
+            };
+            let (search, all) = seen.into_inner();
+            let expected = if acceptable.is_some() { all } else { search };
+            assert_eq!(
+                result.best_objective,
+                expected.is_finite().then_some(expected),
+                "seed {seed}, budget {budget}, acceptable {acceptable:?}"
+            );
+        }
+    }
+}

@@ -1827,7 +1827,15 @@ pub struct RunResult {
     pub result_values: Vec<f64>,
     /// Best selection score among valid candidates (lower ranks first).
     pub min_cost: Option<f64>,
-    /// Best original objective value among complete valid evaluations.
+    /// Original objective value of the returned best candidate: the best
+    /// (feasible before infeasible; among feasible the lower objective, among
+    /// infeasible the smaller violation) over every
+    /// complete valid search evaluation of the run, cache hits included, so a
+    /// later generation never loses it. The two boundary probes
+    /// ([`Options::probe_cost_function`]) take part only when
+    /// [`Options::reliability_mode`] is on or [`Options::acceptable_cost`] is
+    /// set. With [`Options::final_reevaluation`] it is the winner's mean over its
+    /// re-evaluation samples instead.
     pub best_objective: Option<f64>,
     /// Constraint violation of the returned candidate.
     pub best_violation: Option<f64>,
