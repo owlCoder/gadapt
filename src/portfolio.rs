@@ -31,8 +31,9 @@
 //!
 //! The objective receives points in the declared variable domain, like [`GA`]. The GA arm
 //! searches that domain directly; the CMA arm works in the normalized unit cube and its points are
-//! mapped back with `min + (max - min) * y` before the objective call (bit-identical to the prototype
-//! when every variable is `[0, 1]`). Only continuous bounded variables (`step == None`, default grid
+//! mapped back with `min + (max - min) * y`, clamped to `[min, max]` so rounding can never leave the
+//! declared domain, before the objective call (bit-identical to the prototype when every variable is
+//! `[0, 1]`). Only continuous bounded variables (`step == None`, default grid
 //! precision, finite `min < max`) are accepted; anything else is a typed
 //! [PortfolioError::Configuration].
 //!
@@ -101,7 +102,9 @@ pub struct PortfolioParams {
     pub chunk: usize,
     /// Minimum long-run share of calls for the trailing arm.
     pub share_min: f64,
-    /// Round-robin warm-up calls per arm (the first `2 * warm` calls alternate arms).
+    /// Round-robin warm-up calls per arm (the first `2 * warm` calls alternate arms in whole
+    /// scheduling slices of `chunk` calls, so when `chunk` does not divide `warm` the split at the
+    /// end of the warm-up can differ from `warm` / `warm` by up to one slice).
     pub warm: usize,
     /// Initial CMA step size for global restarts (unit cube).
     pub sigma0: f64,
@@ -672,7 +675,7 @@ fn spawn_ga_arm(
                     let x: Vec<f64> = variables
                         .iter()
                         .zip(&b)
-                        .map(|(v, yi)| v.min + (v.max - v.min) * yi)
+                        .map(|(v, yi)| (v.min + (v.max - v.min) * yi).clamp(v.min, v.max))
                         .collect();
                     ga.set_hooks(SeedHooks { x: Some(x) });
                 }
@@ -1108,7 +1111,7 @@ impl<F: FnMut(&[f64]) -> f64> Scheduler<'_, F> {
                             self.vars
                                 .iter()
                                 .zip(y.iter())
-                                .map(|(v, yi)| v.min + (v.max - v.min) * yi)
+                                .map(|(v, yi)| (v.min + (v.max - v.min) * yi).clamp(v.min, v.max))
                                 .collect()
                         })
                         .collect();
@@ -1160,7 +1163,7 @@ impl<F: FnMut(&[f64]) -> f64> Scheduler<'_, F> {
                         self.vars
                             .iter()
                             .zip(y.iter())
-                            .map(|(v, yi)| v.min + (v.max - v.min) * yi),
+                            .map(|(v, yi)| (v.min + (v.max - v.min) * yi).clamp(v.min, v.max)),
                     );
                     let f = (self.objective)(x);
                     apply_cma_result(
@@ -1194,7 +1197,7 @@ impl<F: FnMut(&[f64]) -> f64> Scheduler<'_, F> {
     /// generation is pending, the first `next_point_into` performs that transition
     /// and primes a new one).
     fn collect_cma_batch(&mut self, p: &PortfolioParams, want: usize) -> Vec<Vec<f64>> {
-        let mut ys: Vec<Vec<f64>> = Vec::with_capacity(want);
+        let mut ys: Vec<Vec<f64>> = Vec::with_capacity(want.min(1024));
         while ys.len() < want {
             if self.cma.pending_remaining() == 0 && !ys.is_empty() {
                 break;
@@ -1596,7 +1599,7 @@ fn portfolio_final_reevaluation<F: FnMut(&[f64]) -> f64>(
     batch_dispatched: &mut bool,
 ) -> (FinalReevaluationReport, Option<(usize, f64, Vec<f64>)>) {
     archive.sort_by(|a, b| a.2.total_cmp(&b.2));
-    let mut cands: Vec<(Vec<f64>, Vec<f64>)> = Vec::with_capacity(cfg.top_k);
+    let mut cands: Vec<(Vec<f64>, Vec<f64>)> = Vec::with_capacity(cfg.top_k.min(archive.len()));
     for (x, y, f) in &archive {
         // Non-finite observations (`-inf`, NaN of either sign) are failures, never
         // re-evaluation candidates: under `total_cmp` they sort before every finite
@@ -1635,8 +1638,7 @@ fn portfolio_final_reevaluation<F: FnMut(&[f64]) -> f64>(
             plan.push(i);
         }
     }
-    let mut sums = vec![0.0f64; k];
-    let mut valids = vec![0usize; k];
+    let mut samples_of: Vec<Vec<f64>> = vec![Vec::new(); k];
     let before = rec.n;
     match (threads > 1 && !plan.is_empty(), batch) {
         // Opt-in batch path: one parallel batch over all planned calls, fixed
@@ -1650,8 +1652,7 @@ fn portfolio_final_reevaluation<F: FnMut(&[f64]) -> f64>(
                     PfSlot::Done(f) => {
                         rec.call(f, Some(&cands[i].0));
                         if f.is_finite() {
-                            sums[i] += f;
-                            valids[i] += 1;
+                            samples_of[i].push(f);
                         }
                     }
                     // First panicking call in order re-thrown on the calling thread:
@@ -1665,8 +1666,7 @@ fn portfolio_final_reevaluation<F: FnMut(&[f64]) -> f64>(
                 let f = objective(&cands[i].0);
                 rec.call(f, Some(&cands[i].0));
                 if f.is_finite() {
-                    sums[i] += f;
-                    valids[i] += 1;
+                    samples_of[i].push(f);
                 }
             }
         }
@@ -1674,8 +1674,8 @@ fn portfolio_final_reevaluation<F: FnMut(&[f64]) -> f64>(
     let evaluations = rec.n - before;
     let mut means = vec![f64::NAN; k];
     for i in 0..k {
-        if valids[i] > 0 {
-            means[i] = sums[i] / valids[i] as f64;
+        if !samples_of[i].is_empty() {
+            means[i] = crate::model::finite_mean(&samples_of[i]);
         }
     }
     let winner = (0..k)

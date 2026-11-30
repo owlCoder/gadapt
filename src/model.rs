@@ -315,6 +315,33 @@ fn guarded_decimal_round(value: f64, decimals: usize) -> Option<f64> {
 }
 
 // f64::round_ties_even was stabilized after this crate's minimum Rust version.
+/// Arithmetic mean of finite samples that stays finite: the plain sum can overflow to
+/// `+-inf` (two samples of `f64::MAX`), so a non-finite sum falls back to a running
+/// mean that scales each sample before adding it. Returns `NaN` for no samples.
+pub(crate) fn finite_mean(values: &[f64]) -> f64 {
+    if values.is_empty() {
+        return f64::NAN;
+    }
+    let n = values.len() as f64;
+    let sum: f64 = values.iter().sum();
+    if sum.is_finite() {
+        return sum / n;
+    }
+    values.iter().map(|v| v / n).sum()
+}
+
+/// Mean measured violation of re-evaluation samples. A positive violation is never
+/// averaged down to zero: when the mean underflows but a sample was positive, the
+/// smallest positive `f64` is returned so the winner stays infeasible.
+pub(crate) fn mean_violation(values: &[f64]) -> f64 {
+    let mean = finite_mean(values);
+    if (mean <= 0.0 || mean.is_nan()) && values.iter().any(|v| *v > 0.0) {
+        f64::from_bits(1)
+    } else {
+        mean
+    }
+}
+
 pub(crate) fn round_ties_even(value: f64) -> f64 {
     let floor = value.floor();
     if value - floor == 0.5 {
@@ -737,6 +764,17 @@ pub enum ExitCriterion {
 /// i.e. `reserve = 10 % of B`, `top_k = 8`.
 ///
 /// The default `None` keeps the historical behavior bit-identical.
+///
+/// The re-evaluation runs after every search termination, including
+/// `ExternalStop` and `AcceptableTarget` (the reserve is spent regardless, bounded by
+/// the budget and the timeout). The winner's sample *mean* replaces the incumbent,
+/// so `acceptable`, `feasible` and `solution_status` describe that mean: a run that
+/// stopped at `AcceptableTarget` can end with `acceptable == false` when the mean of
+/// the re-evaluated samples does not meet the target. `termination_reason` always
+/// names why the search phase stopped, so `EvaluationBudget` can be reported while
+/// part of the full budget was still unused by a short re-evaluation phase. Sample
+/// means are computed without intermediate overflow, and a positive measured
+/// violation is never averaged down to zero.
 ///
 /// # Examples
 ///
@@ -2158,5 +2196,31 @@ mod round_ties_even_tests {
         assert_eq!(round_ties_even(-0.0).to_bits(), (-0.0f64).to_bits());
         assert_eq!(round_ties_even(7.0), 7.0);
         assert_eq!(round_ties_even(-7.0), -7.0);
+    }
+}
+
+#[cfg(test)]
+mod mean_tests {
+    use super::{finite_mean, mean_violation};
+
+    #[test]
+    fn finite_mean_does_not_overflow() {
+        assert_eq!(finite_mean(&[f64::MAX, f64::MAX]), f64::MAX);
+        assert_eq!(
+            finite_mean(&[f64::MAX, -f64::MAX, f64::MAX]),
+            f64::MAX / 3.0
+        );
+        assert!(finite_mean(&[]).is_nan());
+        // Ordinary case keeps the plain `sum / n` bits.
+        assert_eq!(finite_mean(&[1.0, 2.0, 4.0]), 7.0 / 3.0);
+    }
+
+    #[test]
+    fn mean_violation_never_hides_a_positive_sample() {
+        let tiny = f64::from_bits(1);
+        assert_eq!(mean_violation(&[0.0, tiny]), tiny);
+        assert!(mean_violation(&[0.0, tiny]) > 0.0);
+        assert_eq!(mean_violation(&[0.0, 0.0]), 0.0);
+        assert_eq!(mean_violation(&[1.0, 3.0]), 2.0);
     }
 }

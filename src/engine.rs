@@ -8,9 +8,10 @@ use crate::hooks::{CandidateView, GenerationView, GeneticFactory, GeneticHooks, 
 use crate::linkage::Linkage;
 use crate::mating::{Mating, Offspring, ParentCostSpread, MUTATE_AFTER, UNIQUE_ATTEMPTS};
 use crate::model::{
-    numeric_cmp, validate_operator_genome, Candidate, ConstraintMethod, EvaluationThreadsFallback,
-    ExitCriterion, FinalReevaluation, FinalReevaluationReport, FinalReevaluationSamples, Fitness,
-    GAError, Options, RunResult, RunWarning, SolutionStatus, Termination, Variable,
+    finite_mean, mean_violation, numeric_cmp, validate_operator_genome, Candidate,
+    ConstraintMethod, EvaluationThreadsFallback, ExitCriterion, FinalReevaluation,
+    FinalReevaluationReport, FinalReevaluationSamples, Fitness, GAError, Options, RunResult,
+    RunWarning, SolutionStatus, Termination, Variable,
 };
 use crate::mutation::MutationContext;
 use crate::operator_credit::{improvement, CreditBook};
@@ -1933,7 +1934,7 @@ impl<'a> GA<'a> {
         batch_dispatched: &mut bool,
     ) -> Result<(FinalReevaluationReport, Option<Candidate>, bool), GAError> {
         let mut seen = HashSet::new();
-        let mut cands: Vec<Vec<f64>> = Vec::with_capacity(cfg.top_k);
+        let mut cands: Vec<Vec<f64>> = Vec::with_capacity(cfg.top_k.min(pool.len()));
         for c in pool {
             if seen.insert(unique_key(&c.values)) {
                 cands.push(c.values.clone());
@@ -2007,9 +2008,8 @@ impl<'a> GA<'a> {
                 .count();
             let mut idx = 0usize;
             for (i, _) in cands.iter().enumerate() {
-                let mut sum = 0.0;
-                let mut vsum = 0.0;
-                let mut valid = 0usize;
+                let mut objectives: Vec<f64> = Vec::new();
+                let mut violations: Vec<f64> = Vec::new();
                 for _ in 0..samples[i] {
                     if idx >= pending.len() {
                         break;
@@ -2017,21 +2017,19 @@ impl<'a> GA<'a> {
                     let p = &pending[idx];
                     idx += 1;
                     if p.candidate.valid && p.candidate.evaluation_complete {
-                        sum += p.candidate.objective;
-                        vsum += p.candidate.violation;
-                        valid += 1;
+                        objectives.push(p.candidate.objective);
+                        violations.push(p.candidate.violation);
                     }
                 }
-                if valid > 0 {
-                    means[i] = sum / valid as f64;
-                    mean_violations[i] = vsum / valid as f64;
+                if !objectives.is_empty() {
+                    means[i] = finite_mean(&objectives);
+                    mean_violations[i] = mean_violation(&violations);
                 }
             }
         } else {
             for (i, values) in cands.iter().enumerate() {
-                let mut sum = 0.0;
-                let mut vsum = 0.0;
-                let mut valid = 0usize;
+                let mut objectives: Vec<f64> = Vec::new();
+                let mut violations: Vec<f64> = Vec::new();
                 for _ in 0..samples[i] {
                     if record.at_budget() || start_expired(record.start, options) {
                         break;
@@ -2051,14 +2049,13 @@ impl<'a> GA<'a> {
                         served += 1;
                     }
                     if c.valid && c.evaluation_complete {
-                        sum += c.objective;
-                        vsum += c.violation;
-                        valid += 1;
+                        objectives.push(c.objective);
+                        violations.push(c.violation);
                     }
                 }
-                if valid > 0 {
-                    means[i] = sum / valid as f64;
-                    mean_violations[i] = vsum / valid as f64;
+                if !objectives.is_empty() {
+                    means[i] = finite_mean(&objectives);
+                    mean_violations[i] = mean_violation(&violations);
                 }
             }
         }
