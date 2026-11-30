@@ -1207,7 +1207,41 @@ impl<'a> GA<'a> {
                     // which disables the batch path.
                     let mut pending: Vec<PendingEval> = Vec::new();
                     let mut dispatched: HashSet<Vec<u64>> = HashSet::new();
+                    let mut stopped_by_refusal = false;
                     for _ in 0..immigrant_count {
+                        if record.at_budget()
+                            && !start_expired(start, &options)
+                            && has_provisional_duplicates(&pending)
+                        {
+                            // Same as for offspring: resolve provisional duplicate
+                            // charges before deciding that the budget is spent.
+                            batch_dispatched |= self.objective.run_batch(
+                                &mut pending,
+                                &mut record,
+                                &options,
+                                &vars,
+                                threads,
+                                start,
+                                true,
+                            )?;
+                            for p in pending.drain(..) {
+                                if p.refused && !p.candidate.evaluation_complete {
+                                    stopped_by_refusal = true;
+                                    break;
+                                }
+                                if options.ensure_unique_individuals {
+                                    global_seen.insert(p.unique);
+                                }
+                                next.push(p.candidate);
+                                if !restart {
+                                    immigration_events += 1;
+                                }
+                            }
+                            dispatched.clear();
+                            if stopped_by_refusal {
+                                break;
+                            }
+                        }
                         if record.at_budget() || record.accepted(options.acceptable_cost) {
                             break;
                         }
@@ -1237,6 +1271,9 @@ impl<'a> GA<'a> {
                             refused: false,
                             unique: k,
                         });
+                    }
+                    if stopped_by_refusal {
+                        pending.clear();
                     }
                     batch_dispatched |= self.objective.run_batch(
                         &mut pending,
@@ -1469,6 +1506,27 @@ impl<'a> GA<'a> {
                 let mut pending: Vec<PendingEval> = Vec::new();
                 let mut dispatched: HashSet<Vec<u64>> = HashSet::new();
                 for (mut offspring, selected) in raw_children.into_iter().zip(chosen) {
+                    if record.at_budget()
+                        && !start_expired(start, &options)
+                        && has_provisional_duplicates(&pending)
+                    {
+                        // The budget looks spent only because in-batch duplicates
+                        // are charged provisionally; the sequential flow would
+                        // serve a duplicate of a valid entry from the cache for
+                        // free and keep going. Resolve the batch so far, then
+                        // continue collecting with the exact charge count.
+                        batch_dispatched |= self.objective.run_batch(
+                            &mut pending,
+                            &mut record,
+                            &options,
+                            &vars,
+                            threads,
+                            start,
+                            true,
+                        )?;
+                        next.extend(pending.drain(..).map(|p| p.candidate));
+                        dispatched.clear();
+                    }
                     if record.at_budget() || start_expired(start, &options) {
                         break;
                     }
@@ -2320,6 +2378,12 @@ struct PendingEval {
     refused: bool,
     /// Unique key for `ensure_unique_individuals` (immigrants), empty when disabled.
     unique: Vec<u64>,
+}
+
+/// Whether `pending` holds an in-batch duplicate whose upfront charge is only
+/// provisional (refunded at apply time when it turns out to be a cache hit).
+fn has_provisional_duplicates(pending: &[PendingEval]) -> bool {
+    pending.iter().any(|p| matches!(p.kind, PendingKind::Dup))
 }
 
 /// Classify one collected batch entry and charge it upfront exactly when the

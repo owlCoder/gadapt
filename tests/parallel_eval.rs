@@ -21,8 +21,9 @@
 //! platform-independent; the bit-identity comparisons happen inside one
 //! process, so no frozen constants are involved.
 use gadapt::{
-    ExitCriterion, FinalReevaluation, FinalReevaluationSamples, Fitness, GAError,
-    MutationOperatorPolicy, Options, RunResult, RunWarning, SolutionStatus, Termination, GA,
+    Crossover, ExitCriterion, FinalReevaluation, FinalReevaluationSamples, Fitness, GAError,
+    MutationOperatorPolicy, Options, ParentSelection, RunResult, RunWarning, SolutionStatus,
+    Termination, GA,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -646,4 +647,56 @@ fn cache_with_duplicate_points_is_bit_identical_across_threads() {
             "charged + cached accounting consistent"
         );
     }
+}
+
+#[test]
+fn cache_duplicates_at_the_budget_boundary_are_bit_identical_across_threads() {
+    // In-batch duplicates are charged provisionally while an offspring or
+    // immigrant batch is collected and refunded when they turn out to be cache
+    // hits. Collection must not stop because of such a provisional charge: the
+    // sequential flow keeps going after a free cache hit, so stopping early
+    // changes the RNG stream and the result. Without mutation
+    // (`population_mutation_fraction = 0`) uniform crossover of the elite
+    // produces exact copies, and a plateau objective keeps many elites equal,
+    // so duplicates land right at the budget boundary.
+    let run = |threads: Option<usize>, seed: u64, budget: usize| {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_in_obj = Arc::clone(&calls);
+        let mut ga = GA::new_shared(move |xs: &[f64]| {
+            calls_in_obj.fetch_add(1, Ordering::SeqCst);
+            xs.iter().map(|x| (x * 2.0).floor().abs()).sum::<f64>()
+        });
+        for _ in 0..2 {
+            ga.add(-2.0, 2.0, None).unwrap();
+        }
+        ga.options.population_size = 32;
+        ga.options.parent_selection = ParentSelection::TopToBottom;
+        ga.options.crossover = Crossover::Uniform;
+        ga.options.population_mutation_fraction = 0.0;
+        ga.options.max_evaluations = Some(budget);
+        ga.options.timeout = None;
+        ga.options.cache_evaluations = true;
+        ga.options.seed = seed;
+        ga.options.evaluation_threads = threads;
+        let r = ga.execute().unwrap();
+        (fingerprint(&r), calls.load(Ordering::SeqCst))
+    };
+    let mut cached_runs = 0;
+    for seed in [117_061u64, 1, 2, 3, 4, 5, 6, 7] {
+        for budget in [36usize, 39, 45, 52, 70, 100] {
+            let (reference, ref_calls) = run(None, seed, budget);
+            if reference.cached > 0 {
+                cached_runs += 1;
+            }
+            for threads in [Some(2), Some(4)] {
+                let (fp, calls) = run(threads, seed, budget);
+                assert_eq!(
+                    &fp, &reference,
+                    "seed {seed}, budget {budget}, threads {threads:?}"
+                );
+                assert_eq!(calls, ref_calls, "seed {seed}, budget {budget}");
+            }
+        }
+    }
+    assert!(cached_runs > 0, "the setup must produce cache hits");
 }
