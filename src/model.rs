@@ -1926,8 +1926,9 @@ pub struct RunResult {
     pub stagnation_refreshes: usize,
     /// Whether a discrete (grid) search pass was applied.
     pub discrete_search_applied: bool,
-    /// Number of points in the effective discrete grid, when all variables are
-    /// discrete.
+    /// Number of points in the effective discrete grid. Set only when the
+    /// discrete certification search was applied (`discrete_search_applied`),
+    /// which requires all variables to be discrete; `None` otherwise.
     pub discrete_space_size: Option<usize>,
     /// Grid points with at least one charged evaluation attempt. A partial
     /// scenario batch counts as an attempted point, not a complete objective.
