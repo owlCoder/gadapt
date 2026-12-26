@@ -48,7 +48,8 @@
 //! ([`ScenarioObjective`], [`GA::with_scenarios`]); the verified-call-rate
 //! bandit ([`VerifiedCallRateBandit`]); mutation-mixture and diversity controls
 //! ([`Options::mixed_random_share`], [`Options::columnar_selection_random`],
-//! [`Options::gene_count_bound`], [`DiversityMetric::LogStd`]);
+//! [`Options::columnar_random_ties`], [`Options::gene_count_bound`],
+//! [`DiversityMetric::LogStd`]);
 //! upstream budget semantics ([`Options::upstream_budget_semantics`]); objective
 //! panic catching ([`Options::catch_objective_panics`], converting an objective
 //! panic into [`GAError::ObjectivePanic`]); final re-evaluation of the top-k

@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 #### Native Rust port and parity with the Python reference
 
-- Native Rust reimplementation of the GAdapt library as a dependency-free crate (`src/`, `Cargo.toml`). Typed public API: `GA` (`new`, `try_new`, `constrained`, `with_scenarios`, `execute`), `Options` (68 public fields), `Variable`, `RunResult`, `GAError`, `ExitCriterion`, and the `GeneticFactory` / `GeneticHooks` extension model covering initialization, immigration, ranking, diversity, parent/offspring/gene selection, crossover, mutation, compensatory mutation, operator credit, and stopping.
+- Native Rust reimplementation of the GAdapt library as a dependency-free crate (`src/`, `Cargo.toml`). Typed public API: `GA` (`new`, `try_new`, `constrained`, `with_scenarios`, `execute`), `Options` (69 public fields), `Variable`, `RunResult`, `GAError`, `ExitCriterion`, and the `GeneticFactory` / `GeneticHooks` extension model covering initialization, immigration, ranking, diversity, parent/offspring/gene selection, crossover, mutation, compensatory mutation, operator credit, and stopping.
 - Strict accounting of physical objective calls: the evaluation budget (`max_evaluations`), timeout, cache, probes, failed attempts, and paired evaluations are charged exactly; replacement admission requires a started evaluation or a full cache hit.
 - Reliability options matching the Python reference: `reliability_mode`, `acceptable_cost`, `reliability_refresh_patience` / `reliability_refresh_percentage`, `reliability_restart_after_refreshes`, `stagnation_restart_patience`, `discrete_certification`, `cache_evaluations` (`src/model.rs`).
 - Scenario objective evaluation via `ScenarioObjective` / `GA::with_scenarios` with full, fixed, and adaptive early-stop orders, an exclusive per-scenario attempt counter, and `ScenarioViolationAggregation` (default max, opt-in sum).
@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `DiversityMetric::LogStd` as `cost_diversity_metric`: sample standard deviation of log-transformed costs instead of the mean adjacent log-gap.
 - `Options::gene_count_bound: GeneCountBound` with `GeneCountBound::UncappedProportional`: a proportional upper bound on the mutated gene count; default `Code` keeps the code rule.
 - `Options::columnar_selection_random: bool` (default `false`): in `Mixed` resolutions of the columnar components, replaces only the guided `ColumnarDiversity` outcome with `Random` while preserving the two-phase structure and every RNG draw.
+- `Options::columnar_random_ties: bool` (default `false`): in guided columnar gene selection, variables of equal diversity are ordered at random instead of by order of definition. By default, rank-based sampling picks earlier-defined variables more often when diversities tie.
 
 #### Budget semantics of the original Python library, ported 2026-11-25 (`max_evaluations` / `ExitCriterion::Evaluations`)
 
@@ -132,5 +133,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Compatibility notes
 
 - The public enums are **not** `#[non_exhaustive]`, so the new variants added in this unreleased line are breaking changes for exhaustive `match` expressions in downstream code: `ExitCriterion::Evaluations`, `GAError::ObjectivePanic { .. }`, `DiversityMetric::LogStd`, `RunWarning::FinalReevaluationAllCacheHits`, and the new enum `GeneCountBound` (`Code` / `UncappedProportional`).
-- New public fields in `Options` (`mixed_random_share`, `columnar_selection_random`, `gene_count_bound`, `upstream_budget_semantics`, `catch_objective_panics`, `evaluation_threads`, `final_reevaluation`), in `PortfolioParams` (`final_reevaluation`) and in `Variable` (`precision`) break struct-literal construction; use `..Default::default()` or the constructors, which keep their behavior.
+- New public fields in `Options` (`mixed_random_share`, `columnar_selection_random`, `gene_count_bound`, `columnar_random_ties`, `upstream_budget_semantics`, `catch_objective_panics`, `evaluation_threads`, `final_reevaluation`), in `PortfolioParams` (`final_reevaluation`) and in `Variable` (`precision`) break struct-literal construction; use `..Default::default()` or the constructors, which keep their behavior.
 - The default execution flow is bit-identical to the recorded baselines: the seeded trace-hash tests `test_default_flow_call_sequence_bit_identical` and `v2_default_call_trace_hashes_match_base_commit_a62bc94` (Linux, glibc libm) pass unchanged across all additions above; all new behavior is behind opt-in flags that default to the previous behavior.

@@ -131,6 +131,7 @@ The default configuration is the historical behavior; every public field of `Opt
 | `ensure_unique_individuals` / `auto_unique_for_discrete` | Reject duplicate offspring / treat fully discrete sets as unique by default | `false` / `true` |
 | `mixed_random_share` | Fixed share of the random branch at each `Mixed` resolution step | `None` (historical draws) |
 | `columnar_selection_random` | In `Mixed` resolutions, replace only the guided columnar outcome with `Random`, keeping every RNG draw | `false` |
+| `columnar_random_ties` | Order variables of equal columnar diversity at random in guided gene selection instead of by order of definition | `false` |
 | `gene_count_bound` | Columnar-diversity upper bound for the mutated gene count: `Code` or `UncappedProportional` | `Code` |
 | `cost_diversity_metric` / `columnar_diversity_metric` | Diversity metric; opt-in `DiversityMetric::LogStd` (sample standard deviation of log-transformed costs) | `LogRelative` |
 | `adaptive_immigration_patience` (+ `_percentage`, `_diversity_threshold`) | Start adaptive immigration after this many stagnant generations | `None` (+ `20.0`, `0.25`) |

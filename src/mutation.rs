@@ -100,6 +100,24 @@ fn gene_selectors(options: &Options, rng: &mut Rng) -> [GeneMutationSelection; 2
     }
 }
 
+/// Shuffle every run of equal columnar diversity in an already sorted list,
+/// so that the position among tied variables does not depend on the order in
+/// which they were defined. Without ties no random number is drawn.
+fn shuffle_ties(sorted: &mut [usize], columns: &[f64], rng: &mut Rng) {
+    let mut start = 0;
+    while start < sorted.len() {
+        let key = columns[sorted[start]];
+        let mut end = start + 1;
+        while end < sorted.len() && columns[sorted[end]].total_cmp(&key).is_eq() {
+            end += 1;
+        }
+        for i in start..end - 1 {
+            sorted.swap(i, i + rng.usize(end - i));
+        }
+        start = end;
+    }
+}
+
 /// Resolve a `GeneMutationRate::Mixed` draw, with factor ρ applied
 /// when set (`None` keeps the historical `rng.bool(0.5)` draw, share 1/2).
 fn gene_rate_policy(
@@ -291,6 +309,9 @@ impl MutationContext<'_> {
             let desired = (1 + rng.usize(count)).min(eligible.len());
             let sampling = if *selector == GeneMutationSelection::ColumnarDiversity {
                 eligible.sort_by(|&a, &b| self.columns[a].total_cmp(&self.columns[b]));
+                if options.columnar_random_ties {
+                    shuffle_ties(&mut eligible, self.columns, rng);
+                }
                 options.gene_mutation_sampling
             } else {
                 Sampling::Random
@@ -1101,6 +1122,95 @@ mod v2_option_tests {
                 );
             }
         }
+    }
+
+    /// How often each variable is picked by one guided gene selection, and
+    /// the RNG state after every call.
+    fn guided_picks(columns: &[f64], random_ties: bool) -> (Vec<usize>, Vec<u64>) {
+        struct Picks(Vec<usize>);
+        impl GeneticHooks for Picks {
+            fn select_genes(
+                &mut self,
+                _values: &[f64],
+                _variables: &[Variable],
+                indices: &mut [usize],
+                _rng: &mut Rng,
+            ) {
+                for &index in indices.iter() {
+                    self.0[index] += 1;
+                }
+            }
+        }
+        let options = Options {
+            gene_mutation_selection: GeneMutationSelection::ColumnarDiversity,
+            gene_mutation_rate: GeneMutationRate::Random,
+            mutation: Mutation::Random,
+            max_mutated_variables: Some(1),
+            columnar_random_ties: random_ties,
+            ..Options::default()
+        };
+        let vars: Vec<Variable> = (0..columns.len())
+            .map(|_| Variable::new(0.0, 1.0, None).unwrap())
+            .collect();
+        let context = MutationContext {
+            vars: &vars,
+            options: &options,
+            columns,
+            average_column: 0.3,
+            cost_diversity: 0.0,
+            stalled: 0,
+        };
+        let mut hook = Picks(vec![0; columns.len()]);
+        let states = (0..4000)
+            .map(|seed| {
+                let mut values = vec![0.5_f64; columns.len()];
+                let mut rng = Rng::new(seed);
+                context
+                    .mutate(
+                        &mut values,
+                        None,
+                        &mut rng,
+                        None,
+                        &mut Vec::new(),
+                        Some(&mut hook),
+                    )
+                    .unwrap();
+                rng.next_u64()
+            })
+            .collect();
+        (hook.0, states)
+    }
+
+    #[test]
+    fn columnar_random_ties_removes_the_definition_order_preference() {
+        assert!(!Options::default().columnar_random_ties);
+        // All ten tied: rank sampling by order of definition gives the first
+        // variable ten times the weight of the last one (727 against 73).
+        let (by_order, _) = guided_picks(&[0.0; 10], false);
+        assert!(by_order[0] > 5 * by_order[9], "{by_order:?}");
+        let (shuffled, _) = guided_picks(&[0.0; 10], true);
+        assert!(
+            shuffled.iter().all(|&n| (320..=480).contains(&n)),
+            "{shuffled:?}"
+        );
+        // Two groups of ties: the less diverse group stays preferred as a
+        // whole, and no variable is favored inside its group.
+        let columns = [0.9, 0.9, 0.9, 0.9, 0.9, 0.1, 0.1, 0.1, 0.1, 0.1];
+        let (groups, _) = guided_picks(&columns, true);
+        assert!(
+            groups[..5].iter().all(|&n| (150..=290).contains(&n)),
+            "{groups:?}"
+        );
+        assert!(
+            groups[5..].iter().all(|&n| (500..=660).contains(&n)),
+            "{groups:?}"
+        );
+    }
+
+    #[test]
+    fn columnar_random_ties_changes_nothing_without_ties() {
+        let columns = [0.7, 0.2, 0.9, 0.4, 0.1, 0.8, 0.3, 0.6, 0.5, 0.0];
+        assert_eq!(guided_picks(&columns, false), guided_picks(&columns, true));
     }
 
     #[test]

@@ -1236,6 +1236,13 @@ pub struct Options {
     /// slots of `Mixed` stay intact. Default `false` keeps the historical
     /// behavior bit-identical.
     pub columnar_selection_random: bool,
+    /// Opt-in: order variables of equal columnar diversity at random in the
+    /// guided `ColumnarDiversity` gene selection. By default they keep the
+    /// order of definition, so rank-based sampling picks variables defined
+    /// earlier more often (ties are common on discrete grids, where a whole
+    /// column can collapse to one value). Random numbers are drawn only when
+    /// ties occur. Default `false` keeps the historical behavior.
+    pub columnar_random_ties: bool,
     /// Opt-in: rule for the columnar-diversity upper
     /// bound of the mutated gene count. Default `Code` is unchanged.
     pub gene_count_bound: GeneCountBound,
@@ -1420,6 +1427,7 @@ impl Default for Options {
             stagnation_restart_patience: None,
             mixed_random_share: None,
             columnar_selection_random: false,
+            columnar_random_ties: false,
             gene_count_bound: GeneCountBound::Code,
             seed: 42,
             upstream_budget_semantics: false,
