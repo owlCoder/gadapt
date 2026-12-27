@@ -144,6 +144,65 @@ fn a_generation_breeds_from_the_elites_in_their_new_order() {
     assert!(seen.len() > 10 && seen.iter().all(|&ok| ok), "{seen:?}");
 }
 
+/// Point and value of one call, as bits.
+type Call = (Vec<u64>, u64);
+
+/// Points and values of every call of one run; `noise` is added to the value of each call.
+fn traced(elites: usize, on_noise: bool, noise: fn(usize) -> f64) -> Vec<Call> {
+    let calls: Rc<RefCell<Vec<Call>>> = Rc::default();
+    let inner = calls.clone();
+    let mut ga = GA::new(move |x: &[f64]| {
+        let value = sphere(x) + noise(inner.borrow().len());
+        let point = x.iter().map(|v| v.to_bits()).collect();
+        inner.borrow_mut().push((point, value.to_bits()));
+        value
+    });
+    ga.options.max_evaluations = Some(1_200);
+    ga.options.exit_criterion = ExitCriterion::Evaluations;
+    ga.options.number_of_generations = Some(100_000);
+    ga.options.timeout = None;
+    ga.options.population_size = 16;
+    ga.options.elite_reevaluation = elites;
+    ga.options.elite_reevaluation_on_noise = on_noise;
+    for _ in 0..3 {
+        ga.add(-5.0, 5.0, None).unwrap();
+    }
+    ga.execute().unwrap();
+    let trace = calls.borrow().clone();
+    trace
+}
+
+#[test]
+fn without_noise_only_the_best_individual_is_measured_again() {
+    let quiet = |_: usize| 0.0;
+    let waiting = traced(8, true, quiet);
+    assert_eq!(waiting, traced(1, false, quiet));
+    assert_ne!(waiting, traced(8, false, quiet));
+}
+
+#[test]
+fn once_a_repeated_value_differs_the_whole_number_is_measured_again() {
+    let noisy = |call: usize| (call % 7) as f64 * 1e-3;
+    let waiting = traced(8, true, noisy);
+    let one = traced(1, false, noisy);
+    let all = traced(8, false, noisy);
+    assert_eq!(waiting.len(), 1_200);
+    assert_ne!(waiting, one);
+    assert_ne!(waiting, all);
+    // Calls that measure a point already measured: close to those of the fixed number.
+    let repeats = |trace: &[Call]| {
+        let points: std::collections::HashSet<_> = trace.iter().map(|c| &c.0).collect();
+        trace.len() - points.len()
+    };
+    assert!(
+        repeats(&waiting) * 10 > repeats(&all) * 8,
+        "{} {}",
+        repeats(&waiting),
+        repeats(&all)
+    );
+    assert!(repeats(&waiting) > repeats(&one) * 3);
+}
+
 #[test]
 fn the_median_also_scores_the_final_reevaluation() {
     let (with, truth) = gross_run(1, 0, true);
@@ -180,7 +239,7 @@ fn the_result_does_not_depend_on_the_number_of_threads() {
 #[test]
 fn invalid_combinations_are_rejected_before_any_call() {
     type Change = fn(&mut gadapt::Options);
-    let cases: [(&str, Change); 4] = [
+    let cases: [(&str, Change); 5] = [
         ("number of elites", |o| o.elite_reevaluation = 33),
         ("cache_evaluations", |o| {
             o.elite_reevaluation = 1;
@@ -192,6 +251,9 @@ fn invalid_combinations_are_rejected_before_any_call() {
             o.acceptable_cost = Some(0.0);
         }),
         ("median_of_repeats requires", |o| o.median_of_repeats = true),
+        ("elite_reevaluation_on_noise requires", |o| {
+            o.elite_reevaluation_on_noise = true
+        }),
     ];
     for (needle, change) in cases {
         let calls = Rc::new(RefCell::new(0));

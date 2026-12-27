@@ -1418,6 +1418,35 @@ pub struct Options {
     /// constraint handling the aggregate violations are combined the same way.
     /// Requires at least one of the two options that repeat measurements.
     pub median_of_repeats: bool,
+    /// Opt-in, for objectives that may or may not be noisy: hold
+    /// [`Options::elite_reevaluation`] back until noise is seen (default
+    /// `false`). Until then each generation measures only the best individual
+    /// once more. As soon as a repeated measurement of a point differs from its
+    /// first one, in the objective or in the aggregate violation, the best `n`
+    /// are measured in every later generation of the run.
+    ///
+    /// On an objective that repeats itself exactly the cost is one call per
+    /// generation. Any difference counts, however small, including a result
+    /// that is not bit-for-bit reproducible, for example a parallel sum.
+    ///
+    /// Requires [`Options::elite_reevaluation`].
+    ///
+    /// ```
+    /// use gadapt::{FinalReevaluation, FinalReevaluationSamples, GA};
+    /// let mut ga = GA::new(|x: &[f64]| (x[0] - 1.0).powi(2));
+    /// ga.add(-5.0, 5.0, None).unwrap();
+    /// ga.options.max_evaluations = Some(2_000);
+    /// ga.options.elite_reevaluation = 16;
+    /// ga.options.elite_reevaluation_on_noise = true;
+    /// ga.options.median_of_repeats = true;
+    /// ga.options.final_reevaluation = Some(FinalReevaluation {
+    ///     reserve_fraction: 0.1,
+    ///     top_k: 8,
+    ///     samples: FinalReevaluationSamples::SplitReserve,
+    /// });
+    /// assert!(ga.execute().unwrap().success);
+    /// ```
+    pub elite_reevaluation_on_noise: bool,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -1496,6 +1525,7 @@ impl Default for Options {
             final_reevaluation: None,
             elite_reevaluation: 0,
             median_of_repeats: false,
+            elite_reevaluation_on_noise: false,
         }
     }
 }
@@ -1751,6 +1781,11 @@ impl Options {
             return Err(GAError::Configuration(
                 "elite_reevaluation is not supported with cache_evaluations or reliability_mode"
                     .into(),
+            ));
+        }
+        if self.elite_reevaluation_on_noise && self.elite_reevaluation == 0 {
+            return Err(GAError::Configuration(
+                "elite_reevaluation_on_noise requires elite_reevaluation".into(),
             ));
         }
         if self.median_of_repeats

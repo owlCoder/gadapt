@@ -110,6 +110,7 @@ The default configuration is the historical behavior; every public field of `Opt
 | `final_reevaluation_median` | Portfolio only: score each final re-evaluation candidate by the median of its samples instead of the mean (same candidates and budget) | `false` |
 | `final_reevaluation` | Re-evaluate the `top_k` distinct final candidates within a reserved share of `max_evaluations` (for noisy objectives); report in `RunResult::final_reevaluation` / `PortfolioResult::final_reevaluation` | `None` |
 | `elite_reevaluation` | For noisy objectives: evaluate the best `n` individuals once more at the start of every generation and rank each by all its measurements | `0` |
+| `elite_reevaluation_on_noise` | Hold `elite_reevaluation` back until a repeated measurement differs: until then only the best individual is measured again, one call per generation | `false` |
 | `median_of_repeats` | Combine repeated measurements (`elite_reevaluation`, `final_reevaluation`) by their median instead of the mean, for objectives that occasionally return grossly wrong values | `false` |
 | `acceptable_cost` | Report `acceptable` / `Termination::AcceptableTarget` once a feasible candidate reaches this cost | `None` |
 | `exit_criterion` | Stopping rule (`AverageCost`, `RequestedCost`, `RequestedRankingCost`, `Generations`, `Evaluations`, …) | `AverageCost` |

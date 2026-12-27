@@ -2148,7 +2148,10 @@ impl ObjectiveSource<'_> {
         options: &Options,
         vars: &[Variable],
     ) -> Result<(), GAError> {
-        let n = options.elite_reevaluation.min(population.len());
+        let mut n = options.elite_reevaluation.min(population.len());
+        if options.elite_reevaluation_on_noise && !record.repeat_differed {
+            n = n.min(1);
+        }
         for elite in &mut population[..n] {
             if record.at_budget() || start_expired(record.start, options) {
                 break;
@@ -2164,6 +2167,8 @@ impl ObjectiveSource<'_> {
             if elite.repeats.is_empty() {
                 elite.repeats.push((elite.objective, elite.violation));
             }
+            let first = elite.repeats[0];
+            record.repeat_differed |= (again.objective, again.violation) != first;
             elite.repeats.push((again.objective, again.violation));
             let (objectives, violations): (Vec<f64>, Vec<f64>) =
                 elite.repeats.iter().copied().unzip();
@@ -2929,6 +2934,8 @@ struct Tracker {
     cache: HashMap<Vec<u64>, (f64, f64)>,
     warnings: Vec<RunWarning>,
     best: Option<Candidate>,
+    /// A repeated elite measurement differed from the first one of its point.
+    repeat_differed: bool,
 }
 impl Tracker {
     fn new(limit: Option<usize>, start: Instant) -> Self {
@@ -2946,6 +2953,7 @@ impl Tracker {
             cache: HashMap::new(),
             warnings: Vec::new(),
             best: None,
+            repeat_differed: false,
         }
     }
     fn at_budget(&self) -> bool {
