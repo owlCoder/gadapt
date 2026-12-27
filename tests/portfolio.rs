@@ -757,6 +757,7 @@ fn lib_params(seed: u64, budget: usize) -> PortfolioParams {
         progress_rate: false,
         final_reevaluation: None,
         final_reevaluation_cma_means: 0,
+        final_reevaluation_median: false,
         evaluation_threads: None,
     }
 }

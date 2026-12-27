@@ -180,6 +180,20 @@ pub struct PortfolioParams {
     /// assert_eq!(result.final_reevaluation.unwrap().candidates, 8);
     /// ```
     pub final_reevaluation_cma_means: usize,
+    /// Opt-in: score each candidate of the final re-evaluation by the median of its
+    /// samples instead of their mean (default `false` = mean, the historical rule).
+    /// The median is not moved by a few grossly wrong measurements, and it exists
+    /// for noise whose mean does not (Cauchy noise, for example). Under Gaussian
+    /// noise it is a noisier estimate than the mean for the same number of samples.
+    ///
+    /// The candidates, their samples, the budget and the search phase do not change,
+    /// only the score. [`FinalReevaluationReport::means`] and
+    /// [`FinalReevaluationReport::winner_mean`] then hold medians. An even number of
+    /// samples gives the midpoint of the two middle values, and non-finite samples
+    /// are left out as with the mean. Requires
+    /// [`PortfolioParams::final_reevaluation`], otherwise the run is rejected before
+    /// any objective call.
+    pub final_reevaluation_median: bool,
     /// Opt-in parallel (batch) evaluation of the CMA arm's generations and of the
     /// opt-in final re-evaluation, for expensive objectives (default `None` = one
     /// thread, the historical sequential flow, bit-identical to previous versions).
@@ -250,6 +264,7 @@ impl Default for PortfolioParams {
             progress_rate: false,
             final_reevaluation: None,
             final_reevaluation_cma_means: 0,
+            final_reevaluation_median: false,
             evaluation_threads: None,
         }
     }
@@ -308,6 +323,7 @@ impl PortfolioParams {
             progress_rate: false,
             final_reevaluation: None,
             final_reevaluation_cma_means: 0,
+            final_reevaluation_median: false,
             evaluation_threads: None,
         }
     }
@@ -1422,6 +1438,11 @@ fn validate(variables: &[Variable], p: &PortfolioParams) -> Result<(), Portfolio
             ));
         }
     }
+    if p.final_reevaluation_median && p.final_reevaluation.is_none() {
+        return Err(cfg(
+            "final_reevaluation_median requires final_reevaluation".into()
+        ));
+    }
     // Effective GA options are validated by the same engine contract as `GA::execute`
     // (options, variables/dimensions, objective evidence), before the worker is spawned and
     // before any real objective call. The portfolio GA arm uses a plain callback: no
@@ -1790,7 +1811,11 @@ fn portfolio_final_reevaluation<F: FnMut(&[f64]) -> f64>(
     let mut means = vec![f64::NAN; k];
     for i in 0..k {
         if !samples_of[i].is_empty() {
-            means[i] = crate::model::finite_mean(&samples_of[i]);
+            means[i] = if params.final_reevaluation_median {
+                crate::model::finite_median(&samples_of[i])
+            } else {
+                crate::model::finite_mean(&samples_of[i])
+            };
         }
     }
     let winner = (0..k)
@@ -2295,6 +2320,82 @@ mod tests {
         let b = run_portfolio_shared(&objective, &vars, &threaded).unwrap();
         assert_eq!(a.final_reevaluation, b.final_reevaluation);
         assert_eq!(a.best_point, b.best_point);
+    }
+
+    /// Every 25th call of the final phase is a gross negative error, so each of the
+    /// eight finalists gets two of them among its 50 samples.
+    fn with_outliers(p: &PortfolioParams) -> (PortfolioResult, Vec<Vec<f64>>) {
+        let vars = unit_vars(2);
+        let mut calls: Vec<Vec<f64>> = Vec::new();
+        let mut objective = |x: &[f64]| {
+            calls.push(x.to_vec());
+            let truth = x.iter().map(|v| (v - 0.3).powi(2)).sum::<f64>();
+            let n = calls.len();
+            // The last finalist is hit hardest: under the mean it wins.
+            match n.checked_sub(3_601) {
+                Some(i) if i % 25 == 0 => truth - 1e6 * (i / 50 + 1) as f64,
+                _ => truth,
+            }
+        };
+        let result = run_portfolio(&mut objective, &vars, p).unwrap();
+        (result, calls)
+    }
+
+    #[test]
+    fn the_median_score_ignores_gross_errors_and_keeps_everything_else() {
+        let mean = means_params(4, 4_000);
+        let median = PortfolioParams {
+            final_reevaluation_median: true,
+            ..mean.clone()
+        };
+        let (a, a_calls) = with_outliers(&mean);
+        let (b, b_calls) = with_outliers(&median);
+        // Same search, same finalists, same samples, same budget.
+        assert_eq!(a_calls, b_calls);
+        assert_eq!(b.evaluations, 4_000);
+        let (ra, rb) = (
+            a.final_reevaluation.clone().unwrap(),
+            b.final_reevaluation.clone().unwrap(),
+        );
+        assert_eq!(ra.samples_per_candidate, rb.samples_per_candidate);
+        assert_eq!(ra.winner, Some(7));
+        let truths: Vec<f64> = b_calls[3_600..]
+            .iter()
+            .step_by(50)
+            .map(|x| x.iter().map(|v| (v - 0.3).powi(2)).sum())
+            .collect();
+        // 48 of the 50 samples of a finalist are its true value.
+        assert_eq!(rb.means, truths);
+        let best = truths.iter().copied().fold(f64::INFINITY, f64::min);
+        assert_eq!(rb.winner_mean, Some(best));
+        assert_eq!(b.best, best);
+        let vars = unit_vars(2);
+        let objective = |x: &[f64]| x.iter().map(|v| (v - 0.3).powi(2)).sum::<f64>();
+        let mut sequential = objective;
+        let c = run_portfolio(&mut sequential, &vars, &median).unwrap();
+        let threaded = PortfolioParams {
+            evaluation_threads: Some(4),
+            ..median
+        };
+        let d = run_portfolio_shared(&objective, &vars, &threaded).unwrap();
+        assert_eq!(c.final_reevaluation, d.final_reevaluation);
+        assert_eq!(c.best_point, d.best_point);
+    }
+
+    #[test]
+    fn the_median_score_needs_a_final_reevaluation() {
+        let calls = std::cell::Cell::new(0usize);
+        let mut objective = |x: &[f64]| {
+            calls.set(calls.get() + 1);
+            x[0]
+        };
+        let p = PortfolioParams {
+            final_reevaluation_median: true,
+            ..PortfolioParams::default()
+        };
+        let err = run_portfolio(&mut objective, &unit_vars(2), &p).unwrap_err();
+        assert!(err.to_string().contains("final_reevaluation_median"));
+        assert_eq!(calls.get(), 0);
     }
 
     #[test]

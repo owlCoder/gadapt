@@ -107,6 +107,7 @@ The default configuration is the historical behavior; every public field of `Opt
 | --- | --- | --- |
 | `max_evaluations` | Exact cap on real objective calls; every call charged, including failed ones | `None` (unlimited) |
 | `final_reevaluation_cma_means` | Portfolio only: distribution means of up to this many latest CMA restarts join the final re-evaluation candidates (same candidate count and budget) | `0` |
+| `final_reevaluation_median` | Portfolio only: score each final re-evaluation candidate by the median of its samples instead of the mean (same candidates and budget) | `false` |
 | `final_reevaluation` | Re-evaluate the `top_k` distinct final candidates within a reserved share of `max_evaluations` (for noisy objectives); report in `RunResult::final_reevaluation` / `PortfolioResult::final_reevaluation` | `None` |
 | `acceptable_cost` | Report `acceptable` / `Termination::AcceptableTarget` once a feasible candidate reaches this cost | `None` |
 | `exit_criterion` | Stopping rule (`AverageCost`, `RequestedCost`, `RequestedRankingCost`, `Generations`, `Evaluations`, …) | `AverageCost` |

@@ -330,6 +330,22 @@ pub(crate) fn finite_mean(values: &[f64]) -> f64 {
     values.iter().map(|v| v / n).sum()
 }
 
+/// Median of finite samples: the middle value, or the midpoint of the two middle values
+/// (computed by [`finite_mean`], so it cannot overflow). Returns `NaN` for no samples.
+pub(crate) fn finite_median(values: &[f64]) -> f64 {
+    if values.is_empty() {
+        return f64::NAN;
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let mid = sorted.len() / 2;
+    if sorted.len() % 2 == 1 {
+        sorted[mid]
+    } else {
+        finite_mean(&sorted[mid - 1..=mid])
+    }
+}
+
 /// Mean measured violation of re-evaluation samples. A positive violation is never
 /// averaged down to zero: when the mean underflows but a sample was positive, the
 /// smallest positive `f64` is returned so the winner stays infeasible.
@@ -2210,7 +2226,21 @@ mod round_ties_even_tests {
 
 #[cfg(test)]
 mod mean_tests {
-    use super::{finite_mean, mean_violation};
+    use super::{finite_mean, finite_median, mean_violation};
+
+    #[test]
+    fn finite_median_takes_the_middle_and_does_not_overflow() {
+        assert!(finite_median(&[]).is_nan());
+        assert_eq!(finite_median(&[5.0]), 5.0);
+        assert_eq!(finite_median(&[9.0, -1e300, 2.0]), 2.0);
+        assert_eq!(finite_median(&[8.0, 1.0, 1e300, 2.0]), 5.0);
+        assert_eq!(finite_median(&[f64::MAX, f64::MAX]), f64::MAX);
+        assert_eq!(finite_median(&[f64::MAX, -f64::MAX]), 0.0);
+        // The input is not reordered.
+        let values = [3.0, 1.0, 2.0];
+        assert_eq!(finite_median(&values), 2.0);
+        assert_eq!(values, [3.0, 1.0, 2.0]);
+    }
 
     #[test]
     fn finite_mean_does_not_overflow() {

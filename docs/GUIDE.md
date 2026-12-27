@@ -101,6 +101,11 @@ assert!(fr.reserve_fraction > 0.0 && fr.reserve_fraction < 1.0 && fr.top_k >= 1)
   samples per candidate, the budget and the search phase stay the same.
   For an objective with additive noise, `n = 4` is the recommended setting when
   the portfolio is used with `final_reevaluation`.
+- Portfolio only: `PortfolioParams::final_reevaluation_median = true` (default
+  `false`) scores each candidate by the median of its samples instead of their
+  mean; the report's `means` and `winner_mean` then hold medians. Use it when
+  the objective occasionally returns grossly wrong values. Candidates, samples,
+  budget and search phase stay the same.
 - With the option `None` (default) the run is bit-identical to the historical
   behavior.
 
