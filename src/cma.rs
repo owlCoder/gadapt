@@ -270,6 +270,13 @@ impl CmaState {
         self.d
     }
 
+    /// Mean of the search distribution in the unit cube: the start point until the
+    /// first [`CmaState::tell`], afterwards the weighted recombination of the best half
+    /// of the last generation. The mean itself is never passed to the objective.
+    pub fn mean(&self) -> &[f64] {
+        &self.mean
+    }
+
     /// Population size of the current run.
     pub fn lambda(&self) -> usize {
         self.lambda

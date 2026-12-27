@@ -139,6 +139,47 @@ pub struct PortfolioParams {
     /// observed value)` entry per served search call, so memory grows linearly
     /// with the search budget: O(`max_evaluations`) entries of `2 * d` `f64` each.
     pub final_reevaluation: Option<FinalReevaluation>,
+    /// Opt-in: let distribution means of the CMA arm take part in the final
+    /// re-evaluation (default `0` = none, the historical candidate set). Under noise
+    /// the best observed points are partly lucky draws, while the mean of a CMA-ES
+    /// distribution averages over a whole generation but is never evaluated by the
+    /// search itself.
+    ///
+    /// With `n > 0`, the mean after the last completed generation of each of the up
+    /// to `n` latest CMA restarts becomes a candidate (latest restart first, repeated
+    /// points once, a restart that observed no finite value is left out). The
+    /// remaining places up to [`FinalReevaluation::top_k`] are filled with the best
+    /// observed points as before, so the number of candidates, the samples per
+    /// candidate and the budget do not change; [`FinalReevaluationReport`] lists the
+    /// means first. The search phase is bit-identical to the run without this option.
+    /// Requires [`PortfolioParams::final_reevaluation`] and `n <= top_k`, otherwise
+    /// the run is rejected before any objective call.
+    ///
+    /// ```
+    /// use gadapt::{
+    ///     run_portfolio, FinalReevaluation, FinalReevaluationSamples, PortfolioParams, Variable,
+    /// };
+    /// let mut objective = |x: &[f64]| x.iter().map(|v| (v - 0.5).powi(2)).sum::<f64>();
+    /// let vars = [
+    ///     Variable::new(0.0, 1.0, None).unwrap(),
+    ///     Variable::new(0.0, 1.0, None).unwrap(),
+    /// ];
+    /// let params = PortfolioParams {
+    ///     seed: 7,
+    ///     max_evaluations: 2_000,
+    ///     final_reevaluation: Some(FinalReevaluation {
+    ///         reserve_fraction: 0.1,
+    ///         top_k: 8,
+    ///         samples: FinalReevaluationSamples::SplitReserve,
+    ///     }),
+    ///     final_reevaluation_cma_means: 4,
+    ///     ..PortfolioParams::default()
+    /// };
+    /// let result = run_portfolio(&mut objective, &vars, &params).unwrap();
+    /// assert_eq!(result.evaluations, 2_000);
+    /// assert_eq!(result.final_reevaluation.unwrap().candidates, 8);
+    /// ```
+    pub final_reevaluation_cma_means: usize,
     /// Opt-in parallel (batch) evaluation of the CMA arm's generations and of the
     /// opt-in final re-evaluation, for expensive objectives (default `None` = one
     /// thread, the historical sequential flow, bit-identical to previous versions).
@@ -208,6 +249,7 @@ impl Default for PortfolioParams {
             restart_cap: 0,
             progress_rate: false,
             final_reevaluation: None,
+            final_reevaluation_cma_means: 0,
             evaluation_threads: None,
         }
     }
@@ -265,6 +307,7 @@ impl PortfolioParams {
             restart_cap: 0,
             progress_rate: false,
             final_reevaluation: None,
+            final_reevaluation_cma_means: 0,
             evaluation_threads: None,
         }
     }
@@ -750,6 +793,9 @@ struct CmaArm {
     calls: usize,
     best: f64,
     alive: bool,
+    /// `(restart number, distribution mean)` of the latest restarts, oldest first;
+    /// filled only for [`PortfolioParams::final_reevaluation_cma_means`].
+    means: Vec<(usize, Vec<f64>)>,
 }
 
 impl CmaArm {
@@ -770,7 +816,65 @@ impl CmaArm {
             calls: 0,
             best: f64::INFINITY,
             alive: true,
+            means: Vec::new(),
         }
+    }
+
+    /// Feed a complete generation to the running restart; returns its stop signal.
+    fn tell(&mut self, g: &PendingGen, keep_means: usize) -> bool {
+        let state = self.state.as_mut().expect("CMA state");
+        let stop = state.tell(&g.xs, &g.fs);
+        // A restart that has seen no finite value has no mean worth a call.
+        if keep_means > 0 && state.best_f().is_finite() {
+            match self.means.last_mut() {
+                Some((run, mean)) if *run == self.r => mean.copy_from_slice(state.mean()),
+                _ => {
+                    self.means.push((self.r, state.mean().to_vec()));
+                    if self.means.len() > keep_means {
+                        self.means.remove(0);
+                    }
+                }
+            }
+        }
+        stop
+    }
+
+    /// The kept means as re-evaluation candidates `(domain x, unit-cube y)`, latest
+    /// restart first, repeated points once. The budget can end exactly on a generation
+    /// boundary, before any later call triggers the `tell`; that generation is fed
+    /// first, so that its mean is not lost.
+    fn mean_candidates(
+        &mut self,
+        keep_means: usize,
+        vars: &[Variable],
+    ) -> Vec<(Vec<f64>, Vec<f64>)> {
+        let mut cands: Vec<(Vec<f64>, Vec<f64>)> = Vec::new();
+        if keep_means == 0 {
+            return cands;
+        }
+        if matches!(&self.pending, Some(g) if g.fs.len() == g.xs.len()) {
+            if let Some(g) = self.pending.take() {
+                self.tell(&g, keep_means);
+            }
+        }
+        for (_, mean) in self.means.iter().rev() {
+            let x: Vec<f64> = vars
+                .iter()
+                .zip(mean)
+                .map(|(v, m)| (v.min + (v.max - v.min) * m).clamp(v.min, v.max))
+                .collect();
+            // The same unit-cube form as the archive entries, so that a mean equal to
+            // a seen point counts once.
+            let y: Vec<f64> = x
+                .iter()
+                .zip(vars)
+                .map(|(xi, v)| (xi - v.min) / (v.max - v.min))
+                .collect();
+            if !cands.iter().any(|(_, cy)| cy == &y) {
+                cands.push((x, y));
+            }
+        }
+        cands
     }
 
     fn start_restart(&mut self, p: &PortfolioParams, shared: &SharedBest) {
@@ -828,7 +932,7 @@ impl CmaArm {
                 Some(g) => {
                     self.restart_calls += g.fs.len();
                     let done = restart_done(
-                        self.state.as_mut().expect("CMA state").tell(&g.xs, &g.fs),
+                        self.tell(&g, p.final_reevaluation_cma_means),
                         self.restart_calls,
                         p.restart_cap,
                     );
@@ -1310,6 +1414,14 @@ fn validate(variables: &[Variable], p: &PortfolioParams) -> Result<(), Portfolio
     if let Some(re) = &p.final_reevaluation {
         re.validate(p.max_evaluations).map_err(cfg)?;
     }
+    if p.final_reevaluation_cma_means > 0 {
+        let top_k = p.final_reevaluation.as_ref().map(|re| re.top_k);
+        if top_k.map_or(true, |k| p.final_reevaluation_cma_means > k) {
+            return Err(cfg(
+                "final_reevaluation_cma_means requires final_reevaluation and must not exceed its top_k".into(),
+            ));
+        }
+    }
     // Effective GA options are validated by the same engine contract as `GA::execute`
     // (options, variables/dimensions, objective evidence), before the worker is spawned and
     // before any real objective call. The portfolio GA arm uses a plain callback: no
@@ -1519,10 +1631,12 @@ where
         if err.lock().unwrap().is_none() {
             if let Some(cfg) = &params.final_reevaluation {
                 let arch = archive.take().unwrap_or_default();
+                let means = cma.mean_candidates(params.final_reevaluation_cma_means, variables);
                 reeval_outcome = Some(portfolio_final_reevaluation(
                     &mut *objective,
                     &mut rec,
                     params,
+                    means,
                     arch,
                     cfg,
                     reserve.unwrap_or(0),
@@ -1576,7 +1690,7 @@ where
 }
 
 /// Opt-in final re-evaluation over all points seen during the run (final re-evaluation
-/// semantics): sort the archive by the observed objective value, take the `top_k`
+/// semantics): after the `means` candidates (empty by default), sort the archive by the observed objective value, take the `top_k`
 /// distinct points (distinct in unit-cube coordinates; entries with a non-finite
 /// observed value are skipped — they are failures, never candidates), re-evaluate
 /// each through the objective — every call charged via `rec`, whose total is capped
@@ -1591,6 +1705,7 @@ fn portfolio_final_reevaluation<F: FnMut(&[f64]) -> f64>(
     objective: &mut F,
     rec: &mut Rec,
     params: &PortfolioParams,
+    means: Vec<(Vec<f64>, Vec<f64>)>,
     mut archive: Vec<ArchivedPoint>,
     cfg: &FinalReevaluation,
     reserve: usize,
@@ -1599,8 +1714,11 @@ fn portfolio_final_reevaluation<F: FnMut(&[f64]) -> f64>(
     batch_dispatched: &mut bool,
 ) -> (FinalReevaluationReport, Option<(usize, f64, Vec<f64>)>) {
     archive.sort_by(|a, b| a.2.total_cmp(&b.2));
-    let mut cands: Vec<(Vec<f64>, Vec<f64>)> = Vec::with_capacity(cfg.top_k.min(archive.len()));
+    let mut cands = means;
     for (x, y, f) in &archive {
+        if cands.len() == cfg.top_k {
+            break;
+        }
         // Non-finite observations (`-inf`, NaN of either sign) are failures, never
         // re-evaluation candidates: under `total_cmp` they sort before every finite
         // value and could win the whole reserve. Same rule as `Rec::call`/`cma::fail_key`.
@@ -1611,9 +1729,6 @@ fn portfolio_final_reevaluation<F: FnMut(&[f64]) -> f64>(
             continue;
         }
         cands.push((x.clone(), y.clone()));
-        if cands.len() == cfg.top_k {
-            break;
-        }
     }
     let k = cands.len();
     let mut samples = vec![0usize; k];
@@ -2037,5 +2152,167 @@ mod tests {
         let r = run_portfolio(&mut objective, &vars, &p).unwrap();
         assert!(r.final_reevaluation.is_none());
         assert_eq!(r.evaluations, 300);
+    }
+
+    #[test]
+    fn cma_arm_keeps_the_latest_mean_of_each_restart() {
+        // Three variables: populations 7, 14 and 28; a cap of 20 calls per restart
+        // gives 3, 2 and 1 generations.
+        let p = PortfolioParams {
+            seed: 3,
+            restart_cap: 20,
+            final_reevaluation_cma_means: 4,
+            ..PortfolioParams::default()
+        };
+        let shared = SharedBest {
+            best: f64::INFINITY,
+            point: None,
+        };
+        let mut arm = CmaArm::new(3, &p);
+        let mut latest: Vec<(usize, Vec<f64>)> = Vec::new();
+        let mut generation: Vec<(Vec<f64>, f64)> = Vec::new();
+        let mut y = Vec::new();
+        for _ in 0..21 + 28 + 28 {
+            assert!(arm.next_point_into(&p, &shared, &mut y));
+            let f: f64 = y.iter().map(|v| (v - 0.45).powi(2)).sum();
+            arm.push_f(f);
+            generation.push((y.clone(), f));
+            let lambda = arm.state.as_ref().unwrap().lambda();
+            if generation.len() == lambda {
+                // The recombination written again: log weights over the better half.
+                generation.sort_by(|a, b| a.1.total_cmp(&b.1));
+                let raw: Vec<f64> = (0..lambda / 2)
+                    .map(|i| ((lambda as f64 + 1.0) / 2.0).ln() - ((i + 1) as f64).ln())
+                    .collect();
+                let sum: f64 = raw.iter().sum();
+                let mean: Vec<f64> = (0..3)
+                    .map(|j| {
+                        raw.iter()
+                            .zip(&generation)
+                            .map(|(w, (x, _))| w / sum * x[j])
+                            .sum()
+                    })
+                    .collect();
+                if latest.last().is_some_and(|(run, _)| *run == arm.r) {
+                    latest.pop();
+                }
+                latest.push((arm.r, mean));
+                generation.clear();
+            }
+        }
+        assert_eq!(
+            latest.iter().map(|(r, _)| *r).collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+        // The last generation has all its values but no later call has asked past it.
+        assert_eq!(arm.means.len(), 2);
+        let cands = arm.mean_candidates(4, &unit_vars(3));
+        // Latest restart first, the last generation included.
+        assert_eq!(cands.len(), 3);
+        for ((x, _), (_, want)) in cands.iter().zip(latest.iter().rev()) {
+            assert!(x.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-12));
+        }
+        // A partly served generation is not told.
+        assert!(arm.next_point_into(&p, &shared, &mut y));
+        arm.push_f(1.0);
+        assert_eq!(arm.mean_candidates(4, &unit_vars(3)), cands);
+        // A restart that has seen no finite value has no mean.
+        let mut failed = CmaArm::new(3, &p);
+        for _ in 0..7 {
+            assert!(failed.next_point_into(&p, &shared, &mut y));
+            failed.push_f(f64::NAN);
+        }
+        assert!(failed.mean_candidates(4, &unit_vars(3)).is_empty());
+    }
+
+    fn means_params(n: usize, budget: usize) -> PortfolioParams {
+        PortfolioParams {
+            seed: 11,
+            max_evaluations: budget,
+            final_reevaluation: Some(FinalReevaluation {
+                reserve_fraction: 0.1,
+                top_k: 8,
+                samples: FinalReevaluationSamples::SplitReserve,
+            }),
+            final_reevaluation_cma_means: n,
+            restart_cap: 400,
+            ..PortfolioParams::default()
+        }
+    }
+
+    /// Calls of one run on `[-5, 10]^2` with the optimum at 7.
+    fn traced(p: &PortfolioParams) -> (PortfolioResult, Vec<Vec<f64>>) {
+        let vars = [
+            Variable::new(-5.0, 10.0, None).unwrap(),
+            Variable::new(-5.0, 10.0, None).unwrap(),
+        ];
+        let mut calls = Vec::new();
+        let mut objective = |x: &[f64]| {
+            calls.push(x.to_vec());
+            x.iter().map(|v| (v - 7.0).powi(2)).sum::<f64>()
+        };
+        let result = run_portfolio(&mut objective, &vars, p).unwrap();
+        (result, calls)
+    }
+
+    #[test]
+    fn cma_means_lead_the_finalists_without_changing_the_search() {
+        let (plain, plain_calls) = traced(&means_params(0, 4_000));
+        for n in [1usize, 3] {
+            let (result, calls) = traced(&means_params(n, 4_000));
+            assert_eq!(result.evaluations, 4_000);
+            assert_eq!(result.cma_restarts, plain.cma_restarts);
+            assert!(result.cma_restarts >= 3);
+            assert_eq!(calls[..3_600], plain_calls[..3_600]);
+            let report = result.final_reevaluation.clone().unwrap();
+            assert_eq!(report.candidates, 8);
+            assert_eq!(report.samples_per_candidate, vec![50; 8]);
+            let finalists: Vec<&Vec<f64>> = calls[3_600..].iter().step_by(50).collect();
+            let unseen: Vec<bool> = finalists
+                .iter()
+                .map(|x| !calls[..3_600].contains(x))
+                .collect();
+            // Exactly the n means come first; all other finalists were observed.
+            assert_eq!(unseen, (0..8).map(|i| i < n).collect::<Vec<_>>());
+            // In the variable domain, not in the unit cube.
+            for x in &finalists[..n] {
+                assert!(x.iter().all(|v| (v - 7.0).abs() < 0.5), "{x:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn cma_means_are_batched_like_the_sequential_run() {
+        let p = means_params(4, 2_000);
+        let objective = |x: &[f64]| x.iter().map(|v| (v - 0.5).powi(2)).sum::<f64>();
+        let vars = unit_vars(2);
+        let mut sequential = objective;
+        let a = run_portfolio(&mut sequential, &vars, &p).unwrap();
+        let threaded = PortfolioParams {
+            evaluation_threads: Some(4),
+            ..p
+        };
+        let b = run_portfolio_shared(&objective, &vars, &threaded).unwrap();
+        assert_eq!(a.final_reevaluation, b.final_reevaluation);
+        assert_eq!(a.best_point, b.best_point);
+    }
+
+    #[test]
+    fn cma_means_need_a_reevaluation_with_room_for_them() {
+        let calls = std::cell::Cell::new(0usize);
+        let mut objective = |x: &[f64]| {
+            calls.set(calls.get() + 1);
+            x[0]
+        };
+        let without = PortfolioParams {
+            final_reevaluation: None,
+            ..means_params(1, 2_000)
+        };
+        for p in [without, means_params(9, 2_000)] {
+            let err = run_portfolio(&mut objective, &unit_vars(2), &p).unwrap_err();
+            assert!(err.to_string().contains("final_reevaluation_cma_means"));
+        }
+        assert_eq!(calls.get(), 0);
+        assert!(run_portfolio(&mut objective, &unit_vars(2), &means_params(8, 2_000)).is_ok());
     }
 }

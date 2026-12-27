@@ -93,6 +93,12 @@ assert!(fr.reserve_fraction > 0.0 && fr.reserve_fraction < 1.0 && fr.top_k >= 1)
   `candidates`, `samples_per_candidate`, `evaluations`, `means`, `winner`,
   `winner_mean`). For the portfolio, when a winner exists, `best` /
   `best_point` describe the winner and `best` is its re-evaluated mean.
+- Portfolio only: `PortfolioParams::final_reevaluation_cma_means = n` (default
+  `0`) makes the distribution means of up to `n` latest CMA restarts candidates
+  too. A mean averages over a whole generation but is never evaluated by the
+  search, so without this option it cannot be returned. The means are listed
+  first in the report and take places from the observed points: `top_k`, the
+  samples per candidate, the budget and the search phase stay the same.
 - With the option `None` (default) the run is bit-identical to the historical
   behavior.
 
