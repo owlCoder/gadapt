@@ -1374,6 +1374,50 @@ pub struct Options {
     /// assert_eq!(report.winner_mean, Some(report.means[report.winner.unwrap()]));
     /// ```
     pub final_reevaluation: Option<FinalReevaluation>,
+    /// Opt-in, for noisy objectives: at the start of every generation the best
+    /// `n` individuals are evaluated once more (default `0` = never, the
+    /// historical behavior). Every such call is charged to
+    /// [`Options::max_evaluations`]. An individual keeps all of its complete
+    /// measurements and is ranked by their mean, or by their median with
+    /// [`Options::median_of_repeats`], so that one lucky measurement cannot keep
+    /// it in the elite. A failed repeated measurement is counted as invalid and
+    /// otherwise ignored.
+    ///
+    /// The repeated calls take budget from the search: on an objective without
+    /// noise they are wasted. Without [`Options::final_reevaluation`] the run
+    /// still returns the best single measurement, so use both.
+    ///
+    /// Requires `n` not above the number of elites
+    /// (`population_size * keep_elitism_percentage / 100`) and is not supported
+    /// with [`Options::cache_evaluations`] (a repeated call would be served from
+    /// the cache), [`Options::reliability_mode`] or a scenario objective; such a
+    /// run is rejected before any objective call. The repeated calls are made one
+    /// at a time on the calling thread, also with
+    /// [`Options::evaluation_threads`].
+    ///
+    /// ```
+    /// use gadapt::{FinalReevaluation, FinalReevaluationSamples, GA};
+    /// let mut ga = GA::new(|x: &[f64]| (x[0] - 1.0).powi(2));
+    /// ga.add(-5.0, 5.0, None).unwrap();
+    /// ga.options.max_evaluations = Some(2_000);
+    /// ga.options.elite_reevaluation = 16;
+    /// ga.options.median_of_repeats = true;
+    /// ga.options.final_reevaluation = Some(FinalReevaluation {
+    ///     reserve_fraction: 0.1,
+    ///     top_k: 8,
+    ///     samples: FinalReevaluationSamples::SplitReserve,
+    /// });
+    /// assert!(ga.execute().unwrap().success);
+    /// ```
+    pub elite_reevaluation: usize,
+    /// Opt-in: combine repeated measurements of one point by their median
+    /// instead of their mean, both for [`Options::elite_reevaluation`] and for
+    /// [`Options::final_reevaluation`] (default `false`). The median is not
+    /// moved by a few grossly wrong measurements. Under Gaussian noise it is a
+    /// noisier estimate than the mean for the same number of samples. With
+    /// constraint handling the aggregate violations are combined the same way.
+    /// Requires at least one of the two options that repeat measurements.
+    pub median_of_repeats: bool,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -1450,6 +1494,8 @@ impl Default for Options {
             catch_objective_panics: false,
             evaluation_threads: None,
             final_reevaluation: None,
+            elite_reevaluation: 0,
+            median_of_repeats: false,
         }
     }
 }
@@ -1694,6 +1740,27 @@ impl Options {
                 "reliability_mode requires acceptable_cost".into(),
             ));
         }
+        if self.elite_reevaluation > self.keep_count() {
+            return Err(GAError::Configuration(format!(
+                "elite_reevaluation ({}) must not exceed the number of elites ({})",
+                self.elite_reevaluation,
+                self.keep_count()
+            )));
+        }
+        if self.elite_reevaluation > 0 && (self.cache_evaluations || self.reliability_mode) {
+            return Err(GAError::Configuration(
+                "elite_reevaluation is not supported with cache_evaluations or reliability_mode"
+                    .into(),
+            ));
+        }
+        if self.median_of_repeats
+            && self.elite_reevaluation == 0
+            && self.final_reevaluation.is_none()
+        {
+            return Err(GAError::Configuration(
+                "median_of_repeats requires elite_reevaluation or final_reevaluation".into(),
+            ));
+        }
         if let Some(re) = &self.final_reevaluation {
             let budget = self.max_evaluations.ok_or_else(|| {
                 GAError::Configuration("final_reevaluation requires max_evaluations".into())
@@ -1737,6 +1804,9 @@ pub(crate) struct Candidate {
     pub evaluation_complete: bool,
     pub parent_distance: f64,
     pub immigrant: bool,
+    /// `(objective, violation)` of every complete measurement; filled from the
+    /// first repeated one ([`Options::elite_reevaluation`]), empty otherwise.
+    pub repeats: Vec<(f64, f64)>,
 }
 impl Candidate {
     pub fn new(values: Vec<f64>) -> Self {
@@ -1750,6 +1820,7 @@ impl Candidate {
             evaluation_complete: false,
             parent_distance: 1.0,
             immigrant: false,
+            repeats: Vec::new(),
         }
     }
     pub fn feasible(&self) -> bool {

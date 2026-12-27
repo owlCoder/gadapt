@@ -8,7 +8,7 @@ use crate::hooks::{CandidateView, GenerationView, GeneticFactory, GeneticHooks, 
 use crate::linkage::Linkage;
 use crate::mating::{Mating, Offspring, ParentCostSpread, MUTATE_AFTER, UNIQUE_ATTEMPTS};
 use crate::model::{
-    finite_mean, mean_violation, numeric_cmp, validate_operator_genome, Candidate,
+    finite_mean, finite_median, mean_violation, numeric_cmp, validate_operator_genome, Candidate,
     ConstraintMethod, EvaluationThreadsFallback, ExitCriterion, FinalReevaluation,
     FinalReevaluationReport, FinalReevaluationSamples, Fitness, GAError, Options, RunResult,
     RunWarning, SolutionStatus, Termination, Variable,
@@ -617,6 +617,11 @@ impl<'a> GA<'a> {
             options.mutation_operator_policy == MutationOperatorPolicy::UcbTrueCallRate;
         let mut scenario_calls_before = None;
         if let ObjectiveSource::Scenarios(scenarios) = &mut self.objective {
+            if options.elite_reevaluation > 0 {
+                return Err(GAError::Configuration(
+                    "elite_reevaluation is not supported with a scenario objective".into(),
+                ));
+            }
             if options.constraint_handling.is_none()
                 || (options.mutation_operator_credit == MutationCredit::ScenarioFeasibility
                     && !scenarios.is_full())
@@ -1062,6 +1067,12 @@ impl<'a> GA<'a> {
             }
 
             generations += 1;
+            if options.elite_reevaluation > 0 {
+                self.objective
+                    .reevaluate_elites(&mut population, &mut record, &options, &vars)?;
+                // The callers' diversity and breeding read the order of the elites.
+                prepare(&mut population, &ranker, hooks.as_deref_mut())?;
+            }
             let keep_count = options.keep_count().min(population.len());
             let elites = &population[..keep_count];
             let views: Vec<_> = if hooks.is_some() {
@@ -2022,8 +2033,8 @@ impl<'a> GA<'a> {
                     }
                 }
                 if !objectives.is_empty() {
-                    means[i] = finite_mean(&objectives);
-                    mean_violations[i] = mean_violation(&violations);
+                    (means[i], mean_violations[i]) =
+                        combine_repeats(&objectives, &violations, options.median_of_repeats);
                 }
             }
         } else {
@@ -2054,8 +2065,8 @@ impl<'a> GA<'a> {
                     }
                 }
                 if !objectives.is_empty() {
-                    means[i] = finite_mean(&objectives);
-                    mean_violations[i] = mean_violation(&violations);
+                    (means[i], mean_violations[i]) =
+                        combine_repeats(&objectives, &violations, options.median_of_repeats);
                 }
             }
         }
@@ -2125,6 +2136,54 @@ impl ObjectiveSource<'_> {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Opt-in [`Options::elite_reevaluation`]: measure the first individuals of
+    /// the ranked population once more and give each the combination of all its
+    /// complete measurements. Stops at the budget or the deadline.
+    fn reevaluate_elites(
+        &mut self,
+        population: &mut [Candidate],
+        record: &mut Tracker,
+        options: &Options,
+        vars: &[Variable],
+    ) -> Result<(), GAError> {
+        let n = options.elite_reevaluation.min(population.len());
+        for elite in &mut population[..n] {
+            if record.at_budget() || start_expired(record.start, options) {
+                break;
+            }
+            if !(elite.valid && elite.evaluation_complete) {
+                continue;
+            }
+            let mut again = Candidate::new(elite.values.clone());
+            self.evaluate(&mut again, record, options, vars, EvaluationRole::Auxiliary)?;
+            if !(again.valid && again.evaluation_complete) {
+                continue;
+            }
+            if elite.repeats.is_empty() {
+                elite.repeats.push((elite.objective, elite.violation));
+            }
+            elite.repeats.push((again.objective, again.violation));
+            let (objectives, violations): (Vec<f64>, Vec<f64>) =
+                elite.repeats.iter().copied().unzip();
+            // The mean of equal values can differ from them in the last bit; an
+            // objective that repeats itself must keep its ranking.
+            let steady = |values: &[f64]| values.iter().all(|v| *v == values[0]);
+            let (objective, violation) =
+                combine_repeats(&objectives, &violations, options.median_of_repeats);
+            elite.objective = if steady(&objectives) {
+                objectives[0]
+            } else {
+                objective
+            };
+            elite.violation = if steady(&violations) {
+                violations[0]
+            } else {
+                violation
+            };
+        }
+        Ok(())
     }
 
     fn evaluate(
@@ -2742,6 +2801,15 @@ fn unique_key(values: &[f64]) -> Vec<u64> {
         .collect()
 }
 
+/// Objective and aggregate violation of repeated measurements of one point.
+fn combine_repeats(objectives: &[f64], violations: &[f64], median: bool) -> (f64, f64) {
+    if median {
+        (finite_median(objectives), finite_median(violations))
+    } else {
+        (finite_mean(objectives), mean_violation(violations))
+    }
+}
+
 fn preserve_incumbent(population: &mut [Candidate], best: Option<&Candidate>) -> bool {
     let Some(best) = best else { return false };
     if let Some(candidate) = population.iter_mut().find(|c| {
@@ -3277,6 +3345,91 @@ mod tests {
             top_k: 4,
             samples: FinalReevaluationSamples::SplitReserve,
         }
+    }
+
+    #[test]
+    fn repeated_elite_measurements_are_combined_and_failures_ignored() {
+        for median in [false, true] {
+            // Two candidates; the second repeated call of the first one fails.
+            let script = [1.0, 2.0, f64::NAN, 3.0, -900.0, 4.0];
+            let mut next = 0usize;
+            let mut source = ObjectiveSource::Callback {
+                callback: Box::new(move |_: &[f64]| {
+                    next += 1;
+                    Ok(Fitness::Scalar(script[next - 1]))
+                }),
+                counter: None,
+            };
+            let options = Options {
+                elite_reevaluation: 2,
+                median_of_repeats: median,
+                ..Options::default()
+            };
+            let vars = [Variable::new(0.0, 1.0, None).unwrap()];
+            let mut record = Tracker::new(Some(5), Instant::now());
+            let mut population: Vec<Candidate> = [(0.25, 5.0), (0.75, 7.0), (0.5, 9.0)]
+                .iter()
+                .map(|&(x, objective)| {
+                    let mut c = Candidate::new(vec![x]);
+                    c.objective = objective;
+                    c.violation = 0.0;
+                    c.valid = true;
+                    c.evaluation_complete = true;
+                    c
+                })
+                .collect();
+            for _ in 0..3 {
+                source
+                    .reevaluate_elites(&mut population, &mut record, &options, &vars)
+                    .unwrap();
+            }
+            // Calls: first 1, second 2, first NaN (ignored), second 3, first -900,
+            // then the budget of five calls is used up.
+            assert_eq!(record.evaluations, 5);
+            assert_eq!(record.invalid, 1);
+            let objectives: Vec<f64> = population.iter().map(|c| c.objective).collect();
+            if median {
+                // {5, 1, -900} and {7, 2, 3}
+                assert_eq!(objectives, [1.0, 3.0, 9.0]);
+            } else {
+                assert_eq!(objectives, [-298.0, 4.0, 9.0]);
+            }
+            assert_eq!(population[2].repeats.len(), 0);
+        }
+    }
+
+    #[test]
+    fn a_repeating_objective_keeps_its_exact_values() {
+        let mut source = ObjectiveSource::Callback {
+            callback: Box::new(|_: &[f64]| Ok(Fitness::Scalar(0.1))),
+            counter: None,
+        };
+        let options = Options {
+            elite_reevaluation: 1,
+            ..Options::default()
+        };
+        let vars = [Variable::new(0.0, 1.0, None).unwrap()];
+        let mut record = Tracker::new(Some(10), Instant::now());
+        let mut elite = Candidate::new(vec![0.5]);
+        (elite.objective, elite.violation) = (0.1, 0.0);
+        (elite.valid, elite.evaluation_complete) = (true, true);
+        let mut population = vec![elite];
+        for _ in 0..2 {
+            source
+                .reevaluate_elites(&mut population, &mut record, &options, &vars)
+                .unwrap();
+        }
+        assert_ne!(finite_mean(&[0.1, 0.1, 0.1]), 0.1);
+        assert_eq!(population[0].repeats.len(), 3);
+        assert_eq!(population[0].objective, 0.1);
+    }
+
+    #[test]
+    fn repeated_violations_follow_the_chosen_combination() {
+        let (objective, violation) = combine_repeats(&[1.0, 2.0, 9.0], &[0.0, 0.0, 3.0], true);
+        assert_eq!((objective, violation), (2.0, 0.0));
+        let (objective, violation) = combine_repeats(&[1.0, 2.0, 9.0], &[0.0, 0.0, 3.0], false);
+        assert_eq!((objective, violation), (4.0, 1.0));
     }
 
     #[test]

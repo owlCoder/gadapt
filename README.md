@@ -109,6 +109,8 @@ The default configuration is the historical behavior; every public field of `Opt
 | `final_reevaluation_cma_means` | Portfolio only: distribution means of up to this many latest CMA restarts join the final re-evaluation candidates (same candidate count and budget) | `0` |
 | `final_reevaluation_median` | Portfolio only: score each final re-evaluation candidate by the median of its samples instead of the mean (same candidates and budget) | `false` |
 | `final_reevaluation` | Re-evaluate the `top_k` distinct final candidates within a reserved share of `max_evaluations` (for noisy objectives); report in `RunResult::final_reevaluation` / `PortfolioResult::final_reevaluation` | `None` |
+| `elite_reevaluation` | For noisy objectives: evaluate the best `n` individuals once more at the start of every generation and rank each by all its measurements | `0` |
+| `median_of_repeats` | Combine repeated measurements (`elite_reevaluation`, `final_reevaluation`) by their median instead of the mean, for objectives that occasionally return grossly wrong values | `false` |
 | `acceptable_cost` | Report `acceptable` / `Termination::AcceptableTarget` once a feasible candidate reaches this cost | `None` |
 | `exit_criterion` | Stopping rule (`AverageCost`, `RequestedCost`, `RequestedRankingCost`, `Generations`, `Evaluations`, …) | `AverageCost` |
 | `number_of_generations` | Generation cap; `Some(0)` evaluates only the initial population | `None` |

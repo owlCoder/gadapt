@@ -114,6 +114,52 @@ larger reserves directly reduce the search budget. `top_k` in the single
 digits to low teens is typical. With `SplitReserve` the per-candidate sample
 count adapts to the reserve; with `Fixed(r)` you control it exactly.
 
+### Noise during the search (`elite_reevaluation`, `median_of_repeats`)
+
+The final re-evaluation can only choose among the finalists the search kept.
+With elitism, an individual that once received a lucky measurement keeps its
+place for the rest of the run, so under strong noise, and especially when some
+measurements are grossly wrong, the final population can consist of such
+points. `Options::elite_reevaluation = n` measures the best `n` individuals
+again at the start of every generation and ranks each by all of its
+measurements; `Options::median_of_repeats = true` combines them by the median
+instead of the mean.
+
+```rust
+use gadapt::{ExitCriterion, FinalReevaluation, FinalReevaluationSamples, GA};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut ga = GA::new(|x: &[f64]| x.iter().map(|v| v * v).sum::<f64>());
+    ga.add(-5.0, 5.0, None)?;
+    ga.add(-5.0, 5.0, None)?;
+    ga.options.max_evaluations = Some(5_000);
+    ga.options.exit_criterion = ExitCriterion::Evaluations; // use the whole budget
+    ga.options.elite_reevaluation = 16; // all elites of the default population
+    ga.options.median_of_repeats = true; // for grossly wrong measurements
+    ga.options.final_reevaluation = Some(FinalReevaluation {
+        reserve_fraction: 0.10,
+        top_k: 8,
+        samples: FinalReevaluationSamples::SplitReserve,
+    });
+    let result = ga.execute()?;
+    assert!(result.success);
+    Ok(())
+}
+```
+
+- The repeated calls come out of the same budget. On an objective without noise
+  they are wasted, so leave the option off there.
+- Use `final_reevaluation` as well: without it the returned point is still the
+  best single measurement.
+- The default stopping rule ends a run whose cost stops falling, which noise can
+  trigger early; choose `exit_criterion` accordingly.
+- `median_of_repeats` is the choice when some measurements can be grossly wrong
+  (sensor faults, failed simulations). Under Gaussian noise alone the mean is
+  the slightly more accurate estimate.
+- Not supported with `cache_evaluations`, `reliability_mode` or a scenario
+  objective. In the portfolio, `PortfolioParams::ga_options` carries both
+  options to the genetic arm; `final_reevaluation_median` sets the final choice.
+
 ## 4. Parallel evaluation of expensive objectives (`evaluation_threads`)
 
 Opt-in batch evaluation for objectives that cost real time (simulators,
