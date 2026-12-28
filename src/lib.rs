@@ -110,6 +110,7 @@
 #![warn(missing_debug_implementations)]
 
 mod constraints;
+mod coordinates;
 mod credit;
 mod discrete;
 mod diversity;

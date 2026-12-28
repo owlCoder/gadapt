@@ -1,9 +1,11 @@
 //! Pair generation and admission into the offspring cohort.
+use crate::coordinates::Parents;
 use crate::model::{
     validate_operator_genome, Candidate, CrossoverProbabilityPolicy, GAError, Options, Variable,
 };
 use crate::mutation::ParentDiversity;
 use crate::{diversity, operators, GeneticHooks, Rng};
+use std::rc::Rc;
 
 pub(crate) const UNIQUE_ATTEMPTS: usize = 15;
 pub(crate) const MUTATE_AFTER: usize = 5;
@@ -87,6 +89,10 @@ pub(crate) struct Offspring {
     pub repaired: bool,
     pub withhold_credit: bool,
     pub trace: Vec<(usize, usize)>,
+    /// Set only with `learned_coordinates_probability`.
+    pub genes: Option<Rc<Parents>>,
+    /// The step of a child whose values that operator made.
+    pub step: Option<Vec<f64>>,
 }
 
 impl Offspring {
@@ -97,6 +103,8 @@ impl Offspring {
             repaired: false,
             withhold_credit: false,
             trace: Vec::new(),
+            genes: None,
+            step: None,
         }
     }
 }
@@ -193,6 +201,26 @@ impl Mating<'_> {
             validate_operator_genome(genome, self.vars)?;
         }
         Ok(genomes)
+    }
+
+    /// The parents of a pair, the better one first.
+    pub fn genes(&self, (a, b): (usize, usize)) -> Rc<Parents> {
+        let rank = |c: &Candidate| {
+            if c.valid {
+                (c.violation, c.objective)
+            } else {
+                (f64::INFINITY, f64::INFINITY)
+            }
+        };
+        let (mut better, mut other) = (&self.elites[a], &self.elites[b]);
+        if rank(other) < rank(better) {
+            std::mem::swap(&mut better, &mut other);
+        }
+        Rc::new(Parents {
+            better: better.values.clone(),
+            other: other.values.clone(),
+            rank: rank(better),
+        })
     }
 
     pub fn parent_diversity(

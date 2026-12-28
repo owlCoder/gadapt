@@ -1447,6 +1447,33 @@ pub struct Options {
     /// assert!(ga.execute().unwrap().success);
     /// ```
     pub elite_reevaluation_on_noise: bool,
+    /// Probability, in `[0, 1]`, that a child chosen for mutation is made by
+    /// crossover and mutation along directions learned from successful steps,
+    /// instead of by the usual gene mutation. The other operators change one
+    /// gene at a time, so this helps when a good move needs several genes
+    /// together (non-separable and rotated functions); on multimodal
+    /// separable functions it can be worse. `0.0` (the default) turns it off
+    /// and leaves the run unchanged.
+    ///
+    /// The directions are the principal axes of the covariance of the steps
+    /// from the better parent to a child that improved on it, accumulated with
+    /// an evolution path; the step size follows a success rule. It needs at
+    /// least two variables, all continuous. A custom
+    /// [`GeneticHooks::mutate`](crate::GeneticHooks::mutate) that handles a
+    /// child takes precedence. The adaptation is known from CMA-ES, adaptive
+    /// encoding and eigenvector-based crossover.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use gadapt::GA;
+    /// let mut ga = GA::new(|x: &[f64]| (x[0] - x[1]).powi(2) * 100.0 + (x[0] + x[1]).powi(2));
+    /// ga.add(-5.0, 5.0, None).unwrap().add(-5.0, 5.0, None).unwrap();
+    /// ga.options.max_evaluations = Some(2_000);
+    /// ga.options.learned_coordinates_probability = 0.5;
+    /// assert!(ga.execute().unwrap().success);
+    /// ```
+    pub learned_coordinates_probability: f64,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -1526,6 +1553,7 @@ impl Default for Options {
             elite_reevaluation: 0,
             median_of_repeats: false,
             elite_reevaluation_on_noise: false,
+            learned_coordinates_probability: 0.0,
         }
     }
 }
@@ -1783,6 +1811,11 @@ impl Options {
                     .into(),
             ));
         }
+        if !(0.0..=1.0).contains(&self.learned_coordinates_probability) {
+            return Err(GAError::Configuration(
+                "learned_coordinates_probability must be in [0, 1]".into(),
+            ));
+        }
         if self.elite_reevaluation_on_noise && self.elite_reevaluation == 0 {
             return Err(GAError::Configuration(
                 "elite_reevaluation_on_noise requires elite_reevaluation".into(),
@@ -1842,6 +1875,9 @@ pub(crate) struct Candidate {
     /// `(objective, violation)` of every complete measurement; filled from the
     /// first repeated one ([`Options::elite_reevaluation`]), empty otherwise.
     pub repeats: Vec<(f64, f64)>,
+    /// Of a new child of [`Options::learned_coordinates_probability`], until it
+    /// has been learned from: its step and its better parent.
+    pub learned: Option<Box<(Vec<f64>, std::rc::Rc<crate::coordinates::Parents>)>>,
 }
 impl Candidate {
     pub fn new(values: Vec<f64>) -> Self {
@@ -1856,6 +1892,7 @@ impl Candidate {
             parent_distance: 1.0,
             immigrant: false,
             repeats: Vec::new(),
+            learned: None,
         }
     }
     pub fn feasible(&self) -> bool {

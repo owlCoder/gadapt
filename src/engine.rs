@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use crate::constraints::Ranker;
+use crate::coordinates::LearnedCoordinates;
 use crate::discrete;
 use crate::diversity;
 use crate::hooks::{CandidateView, GenerationView, GeneticFactory, GeneticHooks, OffspringView};
@@ -91,6 +92,9 @@ pub(crate) fn resolve_options(
     evidence: ObjectiveEvidence,
 ) -> Result<Options, GAError> {
     options.validate()?;
+    if options.learned_coordinates_probability > 0.0 {
+        LearnedCoordinates::check(variables)?;
+    }
     if variables.is_empty() {
         return Err(GAError::Configuration(
             "add at least one decision variable".into(),
@@ -849,6 +853,8 @@ impl<'a> GA<'a> {
         let mut population = Vec::with_capacity(options.population_size);
         let mut spare = Vec::with_capacity(options.population_size);
         let mut global_seen: HashSet<Vec<u64>> = HashSet::new();
+        let mut coordinates =
+            (options.learned_coordinates_probability > 0.0).then(|| LearnedCoordinates::new(&vars));
 
         let mut initial_population = options.capture_initial_population.then(Vec::new);
         let mut invalid_population_resamples = 0;
@@ -1459,6 +1465,12 @@ impl<'a> GA<'a> {
                     break;
                 }
                 let parents = mating.parent_diversity(pair, spread);
+                let genes = coordinates.as_ref().map(|_| mating.genes(pair));
+                let child_of = |values| {
+                    let mut child = Offspring::new(values, parents);
+                    child.genes.clone_from(&genes);
+                    child
+                };
                 let first_slot = raw_children.len();
                 let pair_target = (first_slot + 2).min(vacant);
                 if !options.ensure_unique_individuals {
@@ -1467,7 +1479,7 @@ impl<'a> GA<'a> {
                         values
                             .into_iter()
                             .take(pair_target - first_slot)
-                            .map(|genome| Offspring::new(genome, parents)),
+                            .map(child_of),
                     );
                     continue;
                 }
@@ -1487,7 +1499,7 @@ impl<'a> GA<'a> {
                         } else {
                             pending.pop().expect("untried crossover child")
                         };
-                        let mut child = Offspring::new(values, parents);
+                        let mut child = child_of(values);
                         if attempt > MUTATE_AFTER {
                             let limit = if paired || true_call_rate {
                                 1
@@ -1501,6 +1513,7 @@ impl<'a> GA<'a> {
                                 None,
                                 hooks.as_deref_mut(),
                                 credit.as_mut(),
+                                coordinates.as_mut(),
                                 &mut rng,
                             )?;
                             child.repaired = true;
@@ -1523,7 +1536,7 @@ impl<'a> GA<'a> {
                         if !global_seen.insert(unique_key(&values)) {
                             duplicate_fallbacks += 1;
                         }
-                        raw_children.push(Offspring::new(values, parents));
+                        raw_children.push(child_of(values));
                     }
                 }
             }
@@ -1587,6 +1600,7 @@ impl<'a> GA<'a> {
                                 linkage.as_mut(),
                                 hooks.as_deref_mut(),
                                 credit.as_mut(),
+                                coordinates.as_mut(),
                                 &mut rng,
                             )?;
                             if !options.ensure_unique_individuals
@@ -1600,10 +1614,15 @@ impl<'a> GA<'a> {
                         }
                     }
                     let Offspring {
-                        values, parents, ..
+                        values,
+                        parents,
+                        genes,
+                        step,
+                        ..
                     } = offspring;
                     let mut child = Candidate::new(values);
                     child.parent_distance = parents.structural;
+                    child.learned = step.zip(genes).map(Box::new);
                     let request = options.cache_evaluations.then(|| key(&child.values));
                     let kind = classify_pending(&request, &mut record, &mut dispatched);
                     pending.push(PendingEval {
@@ -1675,6 +1694,7 @@ impl<'a> GA<'a> {
                                 linkage.as_mut(),
                                 hooks.as_deref_mut(),
                                 credit.as_mut(),
+                                coordinates.as_mut(),
                                 &mut rng,
                             )?;
                             if !options.ensure_unique_individuals
@@ -1691,10 +1711,13 @@ impl<'a> GA<'a> {
                         values,
                         parents,
                         trace,
+                        genes,
+                        step,
                         ..
                     } = offspring;
                     let mut child = Candidate::new(values);
                     child.parent_distance = parents.structural;
+                    child.learned = step.zip(genes).map(Box::new);
                     let before_valid = record.valid;
                     let scenario_trial = self.objective.evaluate(
                         &mut child,
@@ -1758,6 +1781,16 @@ impl<'a> GA<'a> {
                     next.push(child);
                     if record.accepted(options.acceptable_cost) {
                         break;
+                    }
+                }
+            }
+            if let Some(state) = coordinates.as_mut() {
+                for child in &mut next {
+                    if let Some(learned) = child.learned.take() {
+                        let (step, genes) = *learned;
+                        if child.valid {
+                            state.learn(&step, (child.violation, child.objective) < genes.rank);
+                        }
                     }
                 }
             }
@@ -2723,6 +2756,7 @@ impl ObjectiveSource<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn mutate_offspring(
     child: &mut Offspring,
     mutation: &MutationContext<'_>,
@@ -2730,6 +2764,7 @@ fn mutate_offspring(
     linkage: Option<&mut Linkage>,
     mut hooks: Option<&mut (dyn GeneticHooks + '_)>,
     mut credit: Option<&mut CreditBook>,
+    coordinates: Option<&mut LearnedCoordinates>,
     rng: &mut Rng,
 ) -> Result<(), GAError> {
     let custom_pipeline = hooks.is_some();
@@ -2737,6 +2772,25 @@ fn mutate_offspring(
     let handled = hooks
         .as_mut()
         .is_some_and(|hook| hook.mutate(&mut child.values, mutation.vars, mutation.columns, rng));
+    if handled {
+        child.step = None;
+    } else if let (Some(state), Some(genes)) = (coordinates, child.genes.as_ref()) {
+        // A child it already made is made again, not mutated on top of it.
+        if child.step.is_some() || rng.bool(mutation.options.learned_coordinates_probability) {
+            let (values, step) = state.propose(genes, mutation.vars, rng);
+            child.values = values;
+            child.step = Some(step);
+            if let Some(book) = credit {
+                book.record_reward(&child.trace, None);
+            }
+            child.withhold_credit = true;
+            child.trace.clear();
+            if custom_pipeline {
+                validate_operator_genome(&child.values, mutation.vars)?;
+            }
+            return Ok(());
+        }
+    }
     let custom = if handled {
         true
     } else {
