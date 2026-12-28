@@ -230,6 +230,22 @@ pub trait GeneticHooks {
         false
     }
 
+    /// Called when a generation starts, before any objective call made for it,
+    /// including the repeated measurements of `Options::elite_reevaluation`.
+    /// `_generation` counts from 1; the initial population is generation 0 and is
+    /// evaluated before the first call. [`GeneticHooks::exit`] can still stop the
+    /// run in the same generation, before any offspring is evaluated.
+    ///
+    /// A stochastic simulation can use it to give all calls of one generation the
+    /// same random numbers (common random numbers).
+    fn generation_start(&mut self, _generation: usize) {}
+
+    /// Called once, after the search and before the first objective call of the
+    /// opt-in `Options::final_reevaluation` phase; not called when the phase is
+    /// off. An objective with common random numbers should give the samples of
+    /// one finalist different numbers from here on, or they all repeat one value.
+    fn final_reevaluation_start(&mut self) {}
+
     /// Return `true` to stop the run at this generation boundary (checked in
     /// addition to the built-in exit criterion and any exit callback).
     fn exit(&mut self, _generation: GenerationView<'_>) -> bool {

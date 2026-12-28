@@ -160,6 +160,84 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   objective. In the portfolio, `PortfolioParams::ga_options` carries both
   options to the genetic arm; `final_reevaluation_median` sets the final choice.
 
+### Common random numbers for a simulation objective
+
+If the objective is a stochastic simulation that takes a seed, the points that
+are compared can be run on the same random numbers, so that their differences
+are not drowned by the noise. `GeneticHooks::generation_start` is called before
+any call of a generation, the repeated measurements of the elite included, and
+`GeneticHooks::final_reevaluation_start` before the first call of the final
+re-evaluation, where the samples of one finalist need different seeds:
+
+```rust
+use gadapt::{ExitCriterion, FinalReevaluation, FinalReevaluationSamples, GeneticHooks, GA};
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// The generation being made, and whether the final re-evaluation has begun.
+#[derive(Default)]
+struct Stage {
+    generation: Cell<u64>,
+    finals: Cell<bool>,
+}
+
+struct Announce(Rc<Stage>);
+
+impl GeneticHooks for Announce {
+    fn generation_start(&mut self, generation: usize) {
+        self.0.generation.set(generation as u64);
+    }
+
+    fn final_reevaluation_start(&mut self) {
+        self.0.finals.set(true);
+    }
+}
+
+/// Stand-in for a simulator: one noisy replication of the cost of `x`.
+fn simulate(x: &[f64], seed: u64) -> f64 {
+    let shared = (seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 54) as f64 / 1024.0;
+    x.iter().map(|v| v * v).sum::<f64>() + shared
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let stage = Rc::new(Stage::default());
+    let inner = stage.clone();
+    // Samples each finalist has had; the j-th sample of every finalist shares a seed.
+    let mut samples: HashMap<Vec<u64>, u64> = HashMap::new();
+    let mut ga = GA::new(move |x: &[f64]| {
+        let seed = if inner.finals.get() {
+            let key = x.iter().map(|v| v.to_bits()).collect();
+            let j = samples.entry(key).or_insert(0);
+            *j += 1;
+            (1 << 32) + *j
+        } else {
+            inner.generation.get()
+        };
+        simulate(x, seed)
+    });
+    ga.set_hooks(Announce(stage.clone()));
+    ga.add(-5.0, 5.0, None)?;
+    ga.add(-5.0, 5.0, None)?;
+    ga.options.max_evaluations = Some(5_000);
+    ga.options.exit_criterion = ExitCriterion::Evaluations;
+    ga.options.elite_reevaluation = 16;
+    ga.options.elite_reevaluation_on_noise = true;
+    ga.options.final_reevaluation = Some(FinalReevaluation {
+        reserve_fraction: 0.10,
+        top_k: 8,
+        samples: FinalReevaluationSamples::SplitReserve,
+    });
+    let result = ga.execute()?;
+    assert!(result.success);
+    Ok(())
+}
+```
+
+Seeds that change from generation to generation keep the search from fitting one
+set of scenarios. The method helps only as far as the outputs of different points
+under one seed move together.
+
 ## 4. Parallel evaluation of expensive objectives (`evaluation_threads`)
 
 Opt-in batch evaluation for objectives that cost real time (simulators,

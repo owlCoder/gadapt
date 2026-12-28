@@ -1067,6 +1067,9 @@ impl<'a> GA<'a> {
             }
 
             generations += 1;
+            if let Some(hook) = hooks.as_mut() {
+                hook.generation_start(generations);
+            }
             if options.elite_reevaluation > 0 {
                 self.objective
                     .reevaluate_elites(&mut population, &mut record, &options, &vars)?;
@@ -1855,6 +1858,9 @@ impl<'a> GA<'a> {
             record.max_evaluations = Some(budget);
             let reserve = cfg.reserve(budget);
             let pool = population.clone();
+            if let Some(hook) = hooks.as_mut() {
+                hook.final_reevaluation_start();
+            }
             let (report, winner, all_cache_hits) = self.run_final_reevaluation(
                 &mut record,
                 &options,

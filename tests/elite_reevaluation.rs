@@ -323,3 +323,116 @@ fn the_portfolio_passes_the_option_to_its_genetic_arm() {
     let (rejected, calls) = run(0, true);
     assert!(rejected.is_err() && calls.is_empty());
 }
+
+/// What a run does, in order: the hooks and the objective calls.
+#[derive(Clone, Debug, PartialEq)]
+enum Event {
+    Start(usize),
+    Exit(usize),
+    Final,
+    Call(Vec<u64>),
+}
+
+struct Announce(Rc<RefCell<Vec<Event>>>);
+
+impl GeneticHooks for Announce {
+    fn generation_start(&mut self, generation: usize) {
+        self.0.borrow_mut().push(Event::Start(generation));
+    }
+
+    fn final_reevaluation_start(&mut self) {
+        self.0.borrow_mut().push(Event::Final);
+    }
+
+    fn exit(&mut self, view: GenerationView<'_>) -> bool {
+        self.0
+            .borrow_mut()
+            .push(Event::Exit(view.completed_generations));
+        false
+    }
+}
+
+fn announced(elites: usize, finals: bool, hooks: bool) -> (Vec<Event>, RunResult) {
+    let events: Rc<RefCell<Vec<Event>>> = Rc::default();
+    let inner = events.clone();
+    let mut calls = 0usize;
+    let mut ga = GA::new(move |x: &[f64]| {
+        calls += 1;
+        let point = x.iter().map(|v| v.to_bits()).collect();
+        inner.borrow_mut().push(Event::Call(point));
+        sphere(x) + (calls % 7) as f64
+    });
+    ga.options.max_evaluations = Some(800);
+    ga.options.exit_criterion = ExitCriterion::Evaluations;
+    ga.options.timeout = None;
+    ga.options.population_size = 16;
+    ga.options.probe_cost_function = false;
+    ga.options.elite_reevaluation = elites;
+    ga.options.final_reevaluation = if finals { reeval() } else { None };
+    if hooks {
+        ga.set_hooks(Announce(events.clone()));
+    }
+    for _ in 0..3 {
+        ga.add(-5.0, 5.0, None).unwrap();
+    }
+    let result = ga.execute().unwrap();
+    let events = events.borrow().clone();
+    (events, result)
+}
+
+#[test]
+fn a_generation_is_announced_before_its_first_call() {
+    let (events, result) = announced(4, true, true);
+    let starts: Vec<usize> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Start(g) => Some(*g),
+            _ => None,
+        })
+        .collect();
+    assert!(starts.len() > 10);
+    assert_eq!(starts, (1..=starts.len()).collect::<Vec<_>>());
+    for &g in &starts {
+        let at = events.iter().position(|e| *e == Event::Start(g)).unwrap();
+        let exit = at
+            + events[at..]
+                .iter()
+                .position(|e| *e == Event::Exit(g - 1))
+                .unwrap();
+        // between the two there are only points measured again
+        assert!(exit > at + 1, "generation {g}");
+        for event in &events[at + 1..exit] {
+            assert!(matches!(event, Event::Call(_)) && events[..at].contains(event));
+        }
+    }
+    let last = events.iter().position(|e| *e == Event::Final).unwrap();
+    assert_eq!(events.iter().filter(|e| **e == Event::Final).count(), 1);
+    let report = result.final_reevaluation.unwrap();
+    let samples: usize = report.samples_per_candidate.iter().sum();
+    assert_eq!(events.len() - last - 1, samples);
+    assert!(events[last..]
+        .iter()
+        .skip(1)
+        .all(|e| matches!(e, Event::Call(_))));
+}
+
+#[test]
+fn without_a_final_reevaluation_only_generations_are_announced() {
+    let (events, _) = announced(0, false, true);
+    assert!(!events.contains(&Event::Final));
+    // nothing is measured again, so a generation starts and goes on to its boundary
+    let at = events.iter().position(|e| *e == Event::Start(1)).unwrap();
+    assert_eq!(events[at + 1], Event::Exit(0));
+}
+
+#[test]
+fn listening_to_the_announcements_changes_nothing() {
+    let (with, a) = announced(4, true, true);
+    let (without, b) = announced(4, true, false);
+    let calls: Vec<Event> = with
+        .into_iter()
+        .filter(|e| matches!(e, Event::Call(_)))
+        .collect();
+    assert_eq!(calls, without);
+    assert_eq!(a.result_values, b.result_values);
+}
