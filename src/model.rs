@@ -487,6 +487,13 @@ pub enum Crossover {
     Uniform,
     /// Differential recombination using a third (difference) parent.
     Differential,
+    /// BLX-alpha (Eshelman and Schaffer 1993): each child value is drawn
+    /// uniformly, and independently of the other child's, from the interval of
+    /// the two parental values extended by
+    /// [`Options::crossover_blx_alpha`] times their distance on both sides,
+    /// then clamped to the bounds (and put on the grid of a stepped variable).
+    /// Unlike [`Crossover::Blending`], it can leave the interval of the parents.
+    Blx,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// How the per-pair crossover probability is chosen among the fixed configured
@@ -993,7 +1000,7 @@ pub struct Options {
     pub crossover_probability_policy: CrossoverProbabilityPolicy,
     /// Fixed crossover probability (default `0.5`); must be in `[0, 1]`.
     ///
-    /// With [`Crossover::Blending`] and [`Crossover::Uniform`] a pair is retried
+    /// With [`Crossover::Blending`], [`Crossover::Uniform`] and [`Crossover::Blx`] a pair is retried
     /// with the probability raised by 0.1 (capped at 1.0) until at least one
     /// gene actually crosses, so `0.0` still crosses every pair — as in the
     /// Python reference. [`Crossover::Differential`] makes a single Bernoulli
@@ -1005,6 +1012,11 @@ pub struct Options {
     /// Upper bound of the diversity-adapted crossover probability interval
     /// (default `1.0`); must be in `[0, 1]`.
     pub crossover_max_probability: f64,
+    /// Extension of the parental interval in [`Crossover::Blx`], as a fraction
+    /// of the distance between the two parental values (default `0.5`); must be
+    /// finite and `>= 0`. With `0.0` a child value lies between them. Other
+    /// crossover operators ignore it.
+    pub crossover_blx_alpha: f64,
     /// Default mutation operator (default [`Mutation::Mixed`], resolved to
     /// `[Random, Normal]` unless `mutation_operators` is set).
     pub mutation: Mutation,
@@ -1487,6 +1499,7 @@ impl Default for Options {
             crossover_probability_policy: CrossoverProbabilityPolicy::Fixed,
             crossover_probability: 0.5,
             crossover_min_probability: 0.5,
+            crossover_blx_alpha: 0.5,
             crossover_max_probability: 1.0,
             mutation: Mutation::Mixed,
             mutation_operators: None,
@@ -1598,6 +1611,11 @@ impl Options {
             if !p.is_finite() || !(0.0..=1.0).contains(&p) {
                 return Err(GAError::Configuration(format!("{name} must be in [0, 1]")));
             }
+        }
+        if !(self.crossover_blx_alpha.is_finite() && self.crossover_blx_alpha >= 0.0) {
+            return Err(GAError::Configuration(
+                "crossover_blx_alpha must be finite and not negative".into(),
+            ));
         }
         if self.crossover_min_probability > self.crossover_max_probability {
             return Err(GAError::Configuration(

@@ -295,6 +295,18 @@ pub(crate) fn cross_pair(
                         )
                     }
                 }
+                Crossover::Blx => {
+                    let extension =
+                        options.crossover_blx_alpha * (mother_value - father_value).abs();
+                    // kept finite, so that a huge extension cannot make a NaN
+                    let low = (mother_value.min(father_value) - extension).max(f64::MIN);
+                    let high = (mother_value.max(father_value) + extension).min(f64::MAX);
+                    let mut draw = || {
+                        let u = rng.unit();
+                        (1.0 - u) * low + u * high
+                    };
+                    (draw(), draw())
+                }
                 Crossover::Differential => unreachable!(),
             };
             first.push(snap(a, v));
@@ -370,6 +382,81 @@ mod paired_crossover_tests {
             assert!(a[0] >= -1.0 && a[0] <= 1.0);
             assert!((a[0] + b[0]).abs() < 1e-12);
         }
+    }
+    #[test]
+    fn blx_draws_independently_from_the_extended_interval() {
+        let vars = [Variable::new(-2.0, 2.0, None).unwrap()];
+        let m = Candidate::new(vec![-0.5]);
+        let f = Candidate::new(vec![0.5]);
+        for (alpha, reach) in [(0.0, 0.5), (0.5, 1.0), (10.0, 2.0), (f64::MAX, 2.0)] {
+            let opts = Options {
+                crossover: Crossover::Blx,
+                crossover_blx_alpha: alpha,
+                ..Options::default()
+            };
+            let mut rng = Rng::new(7);
+            let (mut least, mut most, mut at_bound, mut same_sum) = (0.0_f64, 0.0_f64, 0, 0);
+            for _ in 0..4000 {
+                let (a, b) = cross_pair(&m, &f, &[], &vars, &opts, 1.0, &mut rng);
+                for x in [a[0], b[0]] {
+                    assert!(x.abs() <= reach, "{alpha} {x}");
+                    least = least.min(x);
+                    most = most.max(x);
+                    at_bound += i32::from(x.abs() == 2.0);
+                }
+                same_sum += i32::from((a[0] + b[0]).abs() < 1e-12);
+            }
+            assert!(
+                least < -0.99 * reach && most > 0.99 * reach,
+                "{alpha} {least} {most}"
+            );
+            // independent draws; shared ones would mirror each other every time
+            assert!(alpha > 1.0 || same_sum < 10, "{alpha} {same_sum}");
+            // values past a bound are clamped to it: (10.5 - 2) / 10.5 of them
+            if alpha == 10.0 {
+                assert!((6200..6750).contains(&at_bound), "{at_bound}");
+            }
+        }
+    }
+    #[test]
+    fn blx_stays_in_bounds_when_the_extension_overflows() {
+        let vars = [Variable::new(-2.0, 2.0, None).unwrap()];
+        let m = Candidate::new(vec![-1.5]);
+        let f = Candidate::new(vec![1.5]);
+        let opts = Options {
+            crossover: Crossover::Blx,
+            crossover_blx_alpha: f64::MAX,
+            ..Options::default()
+        };
+        let mut rng = Rng::new(3);
+        let mut above = 0;
+        for _ in 0..100 {
+            let (a, b) = cross_pair(&m, &f, &[], &vars, &opts, 1.0, &mut rng);
+            assert!(a[0].abs() <= 2.0 && b[0].abs() <= 2.0, "{a:?} {b:?}");
+            above += i32::from(a[0] == 2.0);
+        }
+        // an infinite end of the interval would send every value to one bound
+        assert!((25..75).contains(&above), "{above}");
+    }
+    #[test]
+    fn blx_keeps_a_stepped_variable_on_its_grid() {
+        let vars = [Variable::new(0.0, 1.0, Some(0.25)).unwrap()];
+        let m = Candidate::new(vec![0.25]);
+        let f = Candidate::new(vec![0.75]);
+        let opts = Options {
+            crossover: Crossover::Blx,
+            ..Options::default()
+        };
+        let mut rng = Rng::new(11);
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..500 {
+            let (a, b) = cross_pair(&m, &f, &[], &vars, &opts, 1.0, &mut rng);
+            for x in [a[0], b[0]] {
+                assert_eq!(x * 4.0, (x * 4.0).round());
+                seen.insert((x * 4.0) as i64);
+            }
+        }
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
     }
     #[test]
     fn differential_pair_disabled_copies_both_parents() {
