@@ -534,6 +534,14 @@ pub enum Mutation {
     CostDiversityNormal,
     /// Move the gene toward an extreme point of its domain.
     ExtremePointed,
+    /// Add a normal step whose width is learned for every variable from the
+    /// children it was used in: it grows when a child is better than its better
+    /// parent and shrinks otherwise (a success rule with a target of one in
+    /// five, see [`Options::adaptive_step_min_success_rate`]). With
+    /// [`Options::adaptive_step_random_probability`] the value is instead drawn
+    /// anywhere in the range. The widths start at
+    /// [`Options::normal_mutation_max_std_dev`] and never exceed it.
+    AdaptiveStep,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// Policy for how many offspring of a generation undergo population mutation.
@@ -1012,6 +1020,15 @@ pub struct Options {
     /// Upper bound of the diversity-adapted crossover probability interval
     /// (default `1.0`); must be in `[0, 1]`.
     pub crossover_max_probability: f64,
+    /// Probability that [`Mutation::AdaptiveStep`] draws a value anywhere in
+    /// the range instead of taking a step (default `0.25`); must be in `[0, 1]`.
+    /// Such a draw does not change the width.
+    pub adaptive_step_random_probability: f64,
+    /// `None` (default): the widths of [`Mutation::AdaptiveStep`] stay where one
+    /// child in five is better than its better parent. `Some(r)`, with `r` in
+    /// `(0, 0.2]`: that target falls with the cost diversity of the population,
+    /// from one in five down to `r`, which keeps wider steps late in a run.
+    pub adaptive_step_min_success_rate: Option<f64>,
     /// Extension of the parental interval in [`Crossover::Blx`], as a fraction
     /// of the distance between the two parental values (default `0.5`); must be
     /// finite and `>= 0`. With `0.0` a child value lies between them. Other
@@ -1500,6 +1517,8 @@ impl Default for Options {
             crossover_probability: 0.5,
             crossover_min_probability: 0.5,
             crossover_blx_alpha: 0.5,
+            adaptive_step_random_probability: 0.25,
+            adaptive_step_min_success_rate: None,
             crossover_max_probability: 1.0,
             mutation: Mutation::Mixed,
             mutation_operators: None,
@@ -1611,6 +1630,19 @@ impl Options {
             if !p.is_finite() || !(0.0..=1.0).contains(&p) {
                 return Err(GAError::Configuration(format!("{name} must be in [0, 1]")));
             }
+        }
+        if !(0.0..=1.0).contains(&self.adaptive_step_random_probability) {
+            return Err(GAError::Configuration(
+                "adaptive_step_random_probability must be in [0, 1]".into(),
+            ));
+        }
+        if self
+            .adaptive_step_min_success_rate
+            .is_some_and(|rate| !(rate > 0.0 && rate <= 0.2))
+        {
+            return Err(GAError::Configuration(
+                "adaptive_step_min_success_rate must be in (0, 0.2]".into(),
+            ));
         }
         if !(self.crossover_blx_alpha.is_finite() && self.crossover_blx_alpha >= 0.0) {
             return Err(GAError::Configuration(
@@ -1895,7 +1927,7 @@ pub(crate) struct Candidate {
     pub repeats: Vec<(f64, f64)>,
     /// Of a new child of [`Options::learned_coordinates_probability`], until it
     /// has been learned from: its step and its better parent.
-    pub learned: Option<Box<(Vec<f64>, std::rc::Rc<crate::coordinates::Parents>)>>,
+    pub learned: Option<Box<crate::mating::Lesson>>,
 }
 impl Candidate {
     pub fn new(values: Vec<f64>) -> Self {

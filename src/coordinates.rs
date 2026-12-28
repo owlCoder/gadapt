@@ -25,8 +25,6 @@ const MIN_RELATIVE_EIGENVALUE: f64 = 1e-20;
 pub(crate) struct Parents {
     pub better: Vec<f64>,
     pub other: Vec<f64>,
-    /// `(violation, objective)` of the better parent.
-    pub rank: (f64, f64),
 }
 
 /// One set of random draws of the operator.

@@ -1,3 +1,4 @@
+use crate::adaptive::AdaptiveSteps;
 use crate::mating::Offspring;
 use crate::model::{
     round_ties_even, GeneCountBound, GeneMutationRate, GeneMutationSelection, Mutation,
@@ -156,6 +157,8 @@ pub(crate) struct MutationContext<'a> {
     pub average_column: f64,
     pub cost_diversity: f64,
     pub stalled: usize,
+    /// Set only when [`Mutation::AdaptiveStep`] is one of the operators.
+    pub adaptive: Option<&'a AdaptiveSteps>,
 }
 
 impl MutationContext<'_> {
@@ -446,6 +449,14 @@ impl MutationContext<'_> {
             return sample(variable, rng);
         }
 
+        if operator == Mutation::AdaptiveStep {
+            let chance = self.options.adaptive_step_random_probability;
+            return match self.adaptive {
+                Some(steps) => steps.mutate(value, index, variable, chance, rng),
+                None => sample(variable, rng),
+            };
+        }
+
         let mut next = value;
         for _ in 0..5 {
             next = match operator {
@@ -472,7 +483,10 @@ impl MutationContext<'_> {
                     };
                     normal_value(value, variable, std, rng)
                 }
-                Mutation::Random | Mutation::Mixed | Mutation::ExtremePointed => {
+                Mutation::Random
+                | Mutation::Mixed
+                | Mutation::ExtremePointed
+                | Mutation::AdaptiveStep => {
                     unreachable!("resolved primitive mutation")
                 }
             };
@@ -588,6 +602,7 @@ mod tests {
             average_column: 0.5,
             cost_diversity: 0.5,
             stalled: 0,
+            adaptive: None,
         };
         let parents = [
             ParentDiversity {
@@ -631,6 +646,7 @@ mod tests {
                 average_column: 0.5,
                 cost_diversity: 0.5,
                 stalled: 0,
+                adaptive: None,
             };
             let children: Vec<Offspring> = (0..pop)
                 .map(|_| {
@@ -672,6 +688,7 @@ mod tests {
             average_column: 0.0,
             cost_diversity: 0.0,
             stalled: 0,
+            adaptive: None,
         };
         let mut values = [0.5; 4];
         context
@@ -713,6 +730,7 @@ mod tests {
             average_column: 0.5,
             cost_diversity: 0.0,
             stalled: 0,
+            adaptive: None,
         };
         let mut book = CreditBook::new(
             crate::model::MutationOperatorPolicy::Uniform,
@@ -775,6 +793,7 @@ mod tests {
             average_column: 0.4,
             cost_diversity: 0.2,
             stalled: 0,
+            adaptive: None,
         };
         let mut actual = Rng::new(2);
         let mut reference = Rng::new(2);
@@ -815,6 +834,7 @@ mod composed_population_tests {
             average_column: 1.0,
             cost_diversity: 1.0,
             stalled: 0,
+            adaptive: None,
         }
     }
 
@@ -1018,6 +1038,7 @@ mod v2_option_tests {
             average_column,
             cost_diversity: 0.0,
             stalled: 0,
+            adaptive: None,
         };
         (0..200)
             .map(|seed| context.gene_count(maximum, mgmax, 1.0, &mut Rng::new(seed)))
@@ -1060,6 +1081,7 @@ mod v2_option_tests {
                 average_column: 0.5,
                 cost_diversity: 0.0,
                 stalled: 0,
+                adaptive: None,
             };
             (0..200)
                 .map(|seed| context.gene_count(3, 12, 1.0, &mut Rng::new(seed)))
@@ -1159,6 +1181,7 @@ mod v2_option_tests {
             average_column: 0.3,
             cost_diversity: 0.0,
             stalled: 0,
+            adaptive: None,
         };
         let mut hook = Picks(vec![0; columns.len()]);
         let states = (0..4000)
@@ -1256,6 +1279,7 @@ mod v2_option_tests {
                 average_column: 0.3,
                 cost_diversity: 0.0,
                 stalled: 0,
+                adaptive: None,
             };
             let mut hook = PhaseCounter { phases: Vec::new() };
             let mut values = vec![0.5_f64; 20];

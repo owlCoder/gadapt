@@ -1,13 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
+use crate::adaptive::AdaptiveSteps;
 use crate::constraints::Ranker;
 use crate::coordinates::LearnedCoordinates;
 use crate::discrete;
 use crate::diversity;
 use crate::hooks::{CandidateView, GenerationView, GeneticFactory, GeneticHooks, OffspringView};
 use crate::linkage::Linkage;
-use crate::mating::{Mating, Offspring, ParentCostSpread, MUTATE_AFTER, UNIQUE_ATTEMPTS};
+use crate::mating::{Lesson, Mating, Offspring, ParentCostSpread, MUTATE_AFTER, UNIQUE_ATTEMPTS};
 use crate::model::{
     finite_mean, finite_median, mean_violation, numeric_cmp, validate_operator_genome, Candidate,
     ConstraintMethod, EvaluationThreadsFallback, ExitCriterion, FinalReevaluation,
@@ -855,6 +856,10 @@ impl<'a> GA<'a> {
         let mut global_seen: HashSet<Vec<u64>> = HashSet::new();
         let mut coordinates =
             (options.learned_coordinates_probability > 0.0).then(|| LearnedCoordinates::new(&vars));
+        let mut adaptive = options
+            .resolved_mutations()
+            .contains(&crate::Mutation::AdaptiveStep)
+            .then(|| AdaptiveSteps::new(vars.len(), options.normal_mutation_max_std_dev));
 
         let mut initial_population = options.capture_initial_population.then(Vec::new);
         let mut invalid_population_resamples = 0;
@@ -1447,6 +1452,7 @@ impl<'a> GA<'a> {
                 average_column: column_rate,
                 cost_diversity,
                 stalled: min_stalled,
+                adaptive: adaptive.as_ref(),
             };
             let mating = Mating {
                 elites: mating_pool,
@@ -1466,8 +1472,10 @@ impl<'a> GA<'a> {
                 }
                 let parents = mating.parent_diversity(pair, spread);
                 let genes = coordinates.as_ref().map(|_| mating.genes(pair));
+                let rank = mating.rank(pair);
                 let child_of = |values| {
                     let mut child = Offspring::new(values, parents);
+                    child.rank = rank;
                     child.genes.clone_from(&genes);
                     child
                 };
@@ -1616,13 +1624,14 @@ impl<'a> GA<'a> {
                     let Offspring {
                         values,
                         parents,
-                        genes,
+                        rank,
                         step,
+                        adapted,
                         ..
                     } = offspring;
                     let mut child = Candidate::new(values);
                     child.parent_distance = parents.structural;
-                    child.learned = step.zip(genes).map(Box::new);
+                    child.learned = Lesson::of(rank, step, adapted);
                     let request = options.cache_evaluations.then(|| key(&child.values));
                     let kind = classify_pending(&request, &mut record, &mut dispatched);
                     pending.push(PendingEval {
@@ -1711,13 +1720,14 @@ impl<'a> GA<'a> {
                         values,
                         parents,
                         trace,
-                        genes,
+                        rank,
                         step,
+                        adapted,
                         ..
                     } = offspring;
                     let mut child = Candidate::new(values);
                     child.parent_distance = parents.structural;
-                    child.learned = step.zip(genes).map(Box::new);
+                    child.learned = Lesson::of(rank, step, adapted);
                     let before_valid = record.valid;
                     let scenario_trial = self.objective.evaluate(
                         &mut child,
@@ -1784,14 +1794,23 @@ impl<'a> GA<'a> {
                     }
                 }
             }
-            if let Some(state) = coordinates.as_mut() {
-                for child in &mut next {
-                    if let Some(learned) = child.learned.take() {
-                        let (step, genes) = *learned;
-                        if child.valid {
-                            state.learn(&step, (child.violation, child.objective) < genes.rank);
-                        }
-                    }
+            for child in &mut next {
+                let Some(lesson) = child.learned.take() else {
+                    continue;
+                };
+                if !child.valid {
+                    continue;
+                }
+                let success = (child.violation, child.objective) < lesson.rank;
+                if let (Some(state), Some(step)) = (coordinates.as_mut(), &lesson.step) {
+                    state.learn(step, success);
+                }
+                if let Some(state) = adaptive.as_mut() {
+                    let target = AdaptiveSteps::target(
+                        options.adaptive_step_min_success_rate,
+                        cost_diversity,
+                    );
+                    state.learn(&lesson.adapted, &vars, success, target);
                 }
             }
             if next.is_empty() {
@@ -2780,6 +2799,7 @@ fn mutate_offspring(
             let (values, step) = state.propose(genes, mutation.vars, rng);
             child.values = values;
             child.step = Some(step);
+            child.adapted.clear();
             if let Some(book) = credit {
                 book.record_reward(&child.trace, None);
             }
@@ -2790,6 +2810,10 @@ fn mutate_offspring(
             }
             return Ok(());
         }
+    }
+    // marks left by a child that was dropped
+    if let Some(steps) = mutation.adaptive {
+        steps.take();
     }
     let custom = if handled {
         true
@@ -2807,6 +2831,9 @@ fn mutate_offspring(
             hooks,
         )?
     };
+    if let Some(steps) = mutation.adaptive {
+        child.adapted.extend(steps.take());
+    }
     if custom {
         if let Some(book) = credit {
             book.record_reward(&child.trace, None);

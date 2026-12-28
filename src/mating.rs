@@ -93,6 +93,39 @@ pub(crate) struct Offspring {
     pub genes: Option<Rc<Parents>>,
     /// The step of a child whose values that operator made.
     pub step: Option<Vec<f64>>,
+    /// (violation, objective) of the better parent.
+    pub rank: (f64, f64),
+    /// Variables mutated by a learned step width.
+    pub adapted: Vec<usize>,
+}
+
+fn rank_of(candidate: &Candidate) -> (f64, f64) {
+    if candidate.valid {
+        (candidate.violation, candidate.objective)
+    } else {
+        (f64::INFINITY, f64::INFINITY)
+    }
+}
+
+/// What a measured child teaches the operators that made it.
+#[derive(Debug, Clone)]
+pub(crate) struct Lesson {
+    /// (violation, objective) that the child has to beat.
+    pub rank: (f64, f64),
+    pub step: Option<Vec<f64>>,
+    pub adapted: Vec<usize>,
+}
+
+impl Lesson {
+    pub fn of(rank: (f64, f64), step: Option<Vec<f64>>, adapted: Vec<usize>) -> Option<Box<Self>> {
+        (step.is_some() || !adapted.is_empty()).then(|| {
+            Box::new(Self {
+                rank,
+                step,
+                adapted,
+            })
+        })
+    }
 }
 
 impl Offspring {
@@ -105,6 +138,8 @@ impl Offspring {
             trace: Vec::new(),
             genes: None,
             step: None,
+            rank: (f64::INFINITY, f64::INFINITY),
+            adapted: Vec::new(),
         }
     }
 }
@@ -203,23 +238,25 @@ impl Mating<'_> {
         Ok(genomes)
     }
 
+    /// (violation, objective) of the better parent of a pair.
+    pub fn rank(&self, (a, b): (usize, usize)) -> (f64, f64) {
+        let (a, b) = (rank_of(&self.elites[a]), rank_of(&self.elites[b]));
+        if b < a {
+            b
+        } else {
+            a
+        }
+    }
+
     /// The parents of a pair, the better one first.
     pub fn genes(&self, (a, b): (usize, usize)) -> Rc<Parents> {
-        let rank = |c: &Candidate| {
-            if c.valid {
-                (c.violation, c.objective)
-            } else {
-                (f64::INFINITY, f64::INFINITY)
-            }
-        };
         let (mut better, mut other) = (&self.elites[a], &self.elites[b]);
-        if rank(other) < rank(better) {
+        if rank_of(other) < rank_of(better) {
             std::mem::swap(&mut better, &mut other);
         }
         Rc::new(Parents {
             better: better.values.clone(),
             other: other.values.clone(),
-            rank: rank(better),
         })
     }
 

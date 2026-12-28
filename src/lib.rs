@@ -109,6 +109,7 @@
 #![warn(missing_docs)]
 #![warn(missing_debug_implementations)]
 
+mod adaptive;
 mod constraints;
 mod coordinates;
 mod credit;

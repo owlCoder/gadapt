@@ -61,7 +61,7 @@ Every public item (`GA`, `Options`, `RunResult`, the policy enums, `cma`, `portf
 ## Features
 
 - Bounded real-valued and step-quantized decision variables, with explicit grid precision (`GridPrecision::DecimalPlaces(n)`, `Variable::precision`, `GA::add_with_precision`).
-- Population with selection (roulette, tournament, random, top-to-bottom), elitism, blending/uniform/differential/BLX crossover, and the random/normal/mixed/fixed-normal/cost-diversity-normal/extreme-pointed mutations.
+- Population with selection (roulette, tournament, random, top-to-bottom), elitism, blending/uniform/differential/BLX crossover, and the random/normal/mixed/fixed-normal/cost-diversity-normal/extreme-pointed/adaptive-step mutations.
 - Diversity tracking (columnar and cost metrics); mutation amount and intensity respond to population diversity.
 - Constraint handling: penalty, adaptive penalty, feasibility rules, epsilon ranking.
 - Controlled and adaptive immigration; optional stagnation-based restart retaining the verified incumbent.
@@ -138,6 +138,8 @@ The default configuration is the historical behavior; every public field of `Opt
 | `columnar_selection_random` | In `Mixed` resolutions, replace only the guided columnar outcome with `Random`, keeping every RNG draw | `false` |
 | `columnar_random_ties` | Order variables of equal columnar diversity at random in guided gene selection instead of by order of definition | `false` |
 | `crossover_blx_alpha` | With `crossover = Crossover::Blx`: how far a child value can fall outside the parental values, as a fraction of their distance | `0.5` |
+| `adaptive_step_random_probability` | With `Mutation::AdaptiveStep`: probability of drawing a value anywhere in the range instead of taking a step | `0.25` |
+| `adaptive_step_min_success_rate` | With `Mutation::AdaptiveStep`: let the target success rate of the step widths fall from 1/5 to this value as the costs converge | `None` |
 | `learned_coordinates_probability` | For correlated variables: probability that a mutated child is instead made by crossover and mutation along the principal axes of the successful steps. Continuous variables only, at least 2 | `0.0` |
 | `gene_count_bound` | Columnar-diversity upper bound for the mutated gene count: `Code` or `UncappedProportional` | `Code` |
 | `cost_diversity_metric` / `columnar_diversity_metric` | Diversity metric; opt-in `DiversityMetric::LogStd` (sample standard deviation of log-transformed costs) | `LogRelative` |
