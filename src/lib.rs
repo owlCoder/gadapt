@@ -124,6 +124,7 @@ mod mutation;
 mod operator_credit;
 mod operators;
 mod rng;
+mod saturation;
 mod scenario;
 #[cfg(test)]
 mod v2_trace;

@@ -207,6 +207,29 @@ impl MutationContext<'_> {
         if composed && desired == 0 {
             return vec![false; children.len()];
         }
+        let same = |child: &Offspring| child.parents.structural <= options.same_parents_tolerance;
+        if selector == OffspringMutationSelection::SameParents {
+            let mut selected = vec![false; children.len()];
+            if desired == 0 {
+                return selected;
+            }
+            let mut order: Vec<_> = (0..children.len())
+                .filter(|&i| !children[i].repaired)
+                .collect();
+            for i in (1..order.len()).rev() {
+                order.swap(i, rng.usize(i + 1));
+            }
+            order.sort_by_key(|&i| !same(&children[i]));
+            let quota = if options.must_mutate_for_same_parents {
+                desired.max(order.iter().filter(|&&i| same(&children[i])).count())
+            } else {
+                desired
+            };
+            for &i in order.iter().take(quota) {
+                selected[i] = true;
+            }
+            return selected;
+        }
         let metric = match selector {
             OffspringMutationSelection::Random => None,
             OffspringMutationSelection::Mixed if mixed_random_branch(options, rng) => None,
@@ -220,7 +243,7 @@ impl MutationContext<'_> {
                 !child.repaired
                     && metric.is_some()
                     && options.must_mutate_for_same_parents
-                    && child.parents.structural == 0.0
+                    && same(child)
             })
             .collect();
         let remaining = desired.saturating_sub(selected.iter().filter(|&&picked| picked).count());
@@ -314,6 +337,15 @@ impl MutationContext<'_> {
                 eligible.sort_by(|&a, &b| self.columns[a].total_cmp(&self.columns[b]));
                 if options.columnar_random_ties {
                     shuffle_ties(&mut eligible, self.columns, rng);
+                }
+                options.gene_mutation_sampling
+            } else if *selector == GeneMutationSelection::StepWidth {
+                // shuffled first: variables not stepped yet all have the same width
+                for i in (1..eligible.len()).rev() {
+                    eligible.swap(i, rng.usize(i + 1));
+                }
+                if let Some(steps) = self.adaptive {
+                    eligible.sort_by(|&a, &b| steps.width(b).total_cmp(&steps.width(a)));
                 }
                 options.gene_mutation_sampling
             } else {
@@ -668,6 +700,84 @@ mod tests {
         assert_eq!(selected_count(5, 1), 0, "quota 0: no offspring mutated");
         assert_eq!(selected_count(5, 0), 1);
         assert_eq!(selected_count(6, 1), 1);
+    }
+
+    #[test]
+    fn same_parents_come_first_and_all_of_them_with_must_mutate() {
+        let select = |quota: usize, must: bool| {
+            let options = Options {
+                population_mutation_rates: vec![PopulationMutationRate::Strict],
+                max_mutated_candidates: Some(quota),
+                offspring_mutation_selection: OffspringMutationSelection::SameParents,
+                must_mutate_for_same_parents: must,
+                same_parents_tolerance: 0.01,
+                ..Options::default()
+            };
+            let context = MutationContext {
+                vars: &[],
+                options: &options,
+                columns: &[],
+                average_column: 0.5,
+                cost_diversity: 0.5,
+                stalled: 0,
+                adaptive: None,
+            };
+            let children = [0.5, 0.0, 0.5, 0.01, 0.02].map(|structural| {
+                Offspring::new(
+                    Vec::new(),
+                    ParentDiversity {
+                        structural,
+                        cost: 0.5,
+                    },
+                )
+            });
+            context.select_offspring(&children, &mut Rng::new(3))
+        };
+        // children 1 and 3 have parents within the tolerance
+        assert_eq!(select(2, false), [false, true, false, true, false]);
+        assert_eq!(select(1, true), [false, true, false, true, false]);
+        let one = select(1, false);
+        assert_eq!(one.iter().filter(|&&s| s).count(), 1);
+        assert!(one[1] || one[3]);
+        let three = select(3, false);
+        assert_eq!(three.iter().filter(|&&s| s).count(), 3);
+        assert!(three[1] && three[3]);
+        assert_eq!(select(0, true), [false; 5]);
+    }
+
+    #[test]
+    fn step_width_selection_prefers_the_wide_variables() {
+        let options = Options {
+            mutation_operators: Some(vec![Mutation::AdaptiveStep]),
+            gene_mutation_rate: GeneMutationRate::Strict,
+            gene_mutation_selection: GeneMutationSelection::StepWidth,
+            gene_mutation_sampling: Sampling::TopToBottom,
+            max_mutated_variables: Some(1),
+            adaptive_step_random_probability: 0.0,
+            ..Options::default()
+        };
+        let vars = [Variable::new(0.0, 1.0, None).unwrap(); 4];
+        let mut steps = AdaptiveSteps::new(4, 0.5);
+        // failures narrow every variable but the third
+        steps.learn(&[0, 1, 3], &vars, false, 0.2);
+        let context = MutationContext {
+            vars: &vars,
+            options: &options,
+            columns: &[0.5; 4],
+            average_column: 0.5,
+            cost_diversity: 0.5,
+            stalled: 0,
+            adaptive: Some(&steps),
+        };
+        let mut rng = Rng::new(11);
+        for _ in 0..50 {
+            let mut values = [0.5; 4];
+            context
+                .mutate(&mut values, None, &mut rng, None, &mut Vec::new(), None)
+                .unwrap();
+            assert_eq!(values[0..2], [0.5, 0.5]);
+            assert_eq!(values[3], 0.5);
+        }
     }
 
     #[test]

@@ -80,6 +80,11 @@ impl AdaptiveSteps {
         }
     }
 
+    /// The learned step width of variable `index`.
+    pub fn width(&self, index: usize) -> f64 {
+        self.widths[index]
+    }
+
     /// The variables stepped since the previous call.
     pub fn take(&self) -> Vec<usize> {
         self.marked.take()

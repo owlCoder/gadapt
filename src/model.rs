@@ -579,6 +579,12 @@ pub enum OffspringMutationSelection {
     ParentDiversity,
     /// Randomly structural- or cost-diversity-based per offspring.
     Mixed,
+    /// Those whose two parents are the same (at most
+    /// [`Options::same_parents_tolerance`] apart in value space) first, in
+    /// random order; the rest at random from the others. With
+    /// [`Options::must_mutate_for_same_parents`] all of the first group are
+    /// selected, even above the quota.
+    SameParents,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -611,6 +617,10 @@ pub enum GeneMutationSelection {
     ColumnarDiversity,
     /// Randomly random or columnar-diversity-based.
     Mixed,
+    /// By the step width that [`Mutation::AdaptiveStep`] has learned for each
+    /// variable: wide widths, where the steps keep succeeding, are preferred
+    /// (sampled with [`Options::gene_mutation_sampling`]).
+    StepWidth,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1054,6 +1064,8 @@ pub struct Options {
     /// Optional explicit composition of concrete gene-count policies.
     pub gene_mutation_rates: Option<Vec<GeneMutationRate>>,
     /// Gene selection policy (default [`GeneMutationSelection::Mixed`]).
+    /// [`GeneMutationSelection::StepWidth`] needs [`Mutation::AdaptiveStep`]
+    /// among the operators.
     pub gene_mutation_selection: GeneMutationSelection,
     /// Sampling method for the selected genes (default [`Sampling::Roulette`]).
     pub gene_mutation_sampling: Sampling,
@@ -1150,6 +1162,20 @@ pub struct Options {
     /// the Python reference, where the force-mutation list is only built in the
     /// parent-diversity selectors of the Python reference).
     pub must_mutate_for_same_parents: bool,
+    /// How far apart two parents may be and still count as the same: the mean
+    /// difference of their values relative to the range of each variable,
+    /// rounded to 8 decimals, in `[0, 1]` (default `5e-9`). Used by
+    /// [`Options::must_mutate_for_same_parents`] and
+    /// [`OffspringMutationSelection::SameParents`].
+    pub same_parents_tolerance: f64,
+    /// `None` (default): the bounds never change. `Some(n)`: after `n`
+    /// generations without a better best score, the bounds of every continuous
+    /// variable become the smallest and the largest value of that variable
+    /// among the survivors, widened by twice that span on each side within the
+    /// original bounds, and the diversities are measured again. After `n` more
+    /// generations, whether the score improved or not, the original bounds are
+    /// restored and the cycle repeats. Discrete variables are not affected.
+    pub saturation_reset: Option<usize>,
     /// Admit only unique offspring: crossover/mutation is retried a fixed
     /// number of times per parent pair (15 attempts during mating, 10 in the
     /// mutation loop) before a duplicate fallback; the retry count is not
@@ -1545,6 +1571,8 @@ impl Default for Options {
             mutation_focus_generations: None,
             mutation_focus_exploration_probability: 0.1,
             must_mutate_for_same_parents: true,
+            same_parents_tolerance: 5e-9,
+            saturation_reset: None,
             ensure_unique_individuals: false,
             auto_unique_for_discrete: true,
             columnar_diversity_metric: DiversityMetric::LogRelative,
@@ -1630,6 +1658,23 @@ impl Options {
             if !p.is_finite() || !(0.0..=1.0).contains(&p) {
                 return Err(GAError::Configuration(format!("{name} must be in [0, 1]")));
             }
+        }
+        if !(0.0..=1.0).contains(&self.same_parents_tolerance) {
+            return Err(GAError::Configuration(
+                "same_parents_tolerance must be in [0, 1]".into(),
+            ));
+        }
+        if self.saturation_reset == Some(0) {
+            return Err(GAError::Configuration(
+                "saturation_reset must be at least one generation".into(),
+            ));
+        }
+        if self.gene_mutation_selection == GeneMutationSelection::StepWidth
+            && !self.resolved_mutations().contains(&Mutation::AdaptiveStep)
+        {
+            return Err(GAError::Configuration(
+                "GeneMutationSelection::StepWidth needs Mutation::AdaptiveStep".into(),
+            ));
         }
         if !(0.0..=1.0).contains(&self.adaptive_step_random_probability) {
             return Err(GAError::Configuration(

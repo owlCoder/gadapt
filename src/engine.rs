@@ -19,6 +19,7 @@ use crate::mutation::MutationContext;
 use crate::operator_credit::{improvement, CreditBook};
 use crate::operators;
 use crate::rng::Rng;
+use crate::saturation::SaturationReset;
 use crate::scenario::{ScenarioAssessment, ScenarioObjective};
 use crate::{MutationCredit, MutationCreditAssignment, MutationOperatorPolicy, RunEvent};
 
@@ -849,6 +850,11 @@ impl<'a> GA<'a> {
         let mut diversity_initial: Option<f64> = None;
         let mut initial_parent_cost_spread: Option<ParentCostSpread> = None;
         let mut column_initial = vec![None; vars.len()];
+        // The bounds that breeding uses; they differ from `vars` only while
+        // `saturation_reset` has them narrowed.
+        let mut active = vars.clone();
+        let mut saturation = options.saturation_reset.map(SaturationReset::new);
+        let mut spans: Vec<(f64, f64)> = Vec::new();
         let mut history: Vec<f64> = Vec::new();
         let mut evaluations_history: Vec<usize> = Vec::new();
         let mut population = Vec::with_capacity(options.population_size);
@@ -1101,7 +1107,7 @@ impl<'a> GA<'a> {
             );
             let mut column_diversity = diversity::columns(
                 elites,
-                &vars,
+                &active,
                 options.columnar_diversity_metric,
                 &mut column_initial,
             );
@@ -1126,7 +1132,7 @@ impl<'a> GA<'a> {
             }
             let mut linkage = options
                 .compensatory_mutation
-                .and_then(|mode| Linkage::build(elites, &vars, mode));
+                .and_then(|mode| Linkage::build(elites, &active, mode));
             let reference_score = if credit.is_some() {
                 let mut values: Vec<_> = elites
                     .iter()
@@ -1236,6 +1242,15 @@ impl<'a> GA<'a> {
                     global_seen.insert(unique_key(&elite.values));
                 }
             }
+            // A restart searches the whole domain again.
+            if let Some(state) = saturation.as_mut().filter(|_| restart) {
+                state.restore(
+                    &vars,
+                    &mut active,
+                    &mut diversity_initial,
+                    &mut column_initial,
+                );
+            }
             // Periodic and diversity-triggered immigration are distinct from restart.
             let immigrant_count = if restart {
                 options.population_size - 1
@@ -1305,7 +1320,8 @@ impl<'a> GA<'a> {
                             break;
                         }
                         let immigrant = hooks.as_mut().and_then(|h| h.immigrant(&vars, &mut rng));
-                        let vals = checked_genome(immigrant, &vars, &mut rng)?;
+                        let domain = if immigrant.is_some() { &vars } else { &active };
+                        let vals = checked_genome(immigrant, domain, &mut rng)?;
                         let k = if options.ensure_unique_individuals {
                             unique_key(&vals)
                         } else {
@@ -1354,7 +1370,8 @@ impl<'a> GA<'a> {
                     break;
                 }
                 let immigrant = hooks.as_mut().and_then(|h| h.immigrant(&vars, &mut rng));
-                let vals = checked_genome(immigrant, &vars, &mut rng)?;
+                let domain = if immigrant.is_some() { &vars } else { &active };
+                let vals = checked_genome(immigrant, domain, &mut rng)?;
                 let k = if options.ensure_unique_individuals {
                     unique_key(&vals)
                 } else {
@@ -1446,7 +1463,7 @@ impl<'a> GA<'a> {
                 book.begin_generation();
             }
             let mutation = MutationContext {
-                vars: &vars,
+                vars: &active,
                 options: &options,
                 columns: &column_diversity,
                 average_column: column_rate,
@@ -1456,7 +1473,7 @@ impl<'a> GA<'a> {
             };
             let mating = Mating {
                 elites: mating_pool,
-                vars: &vars,
+                vars: &active,
                 options: &options,
                 cost_probability: crossover_cost_probability,
                 column_probability: crossover_column_probability,
@@ -1884,6 +1901,20 @@ impl<'a> GA<'a> {
                 refreshes_since_improvement = 0;
             } else {
                 verified_stagnant += 1;
+            }
+            if let Some(state) = saturation.as_mut() {
+                // the population now holds the survivors only
+                spans.clear();
+                spans.resize(vars.len(), (f64::INFINITY, f64::NEG_INFINITY));
+                widen_spans(&mut spans, &population);
+                state.update(
+                    min < best_previous,
+                    &spans,
+                    &vars,
+                    &mut active,
+                    &mut diversity_initial,
+                    &mut column_initial,
+                );
             }
             min_stalled = if min < best_previous {
                 0
@@ -2883,6 +2914,16 @@ fn checked_genome(
             Ok(values)
         }
         None => Ok(vars.iter().map(|var| operators::sample(var, rng)).collect()),
+    }
+}
+
+/// Extends the smallest and the largest value of every variable over `candidates`.
+fn widen_spans(spans: &mut [(f64, f64)], candidates: &[Candidate]) {
+    for candidate in candidates {
+        for (span, &value) in spans.iter_mut().zip(&candidate.values) {
+            span.0 = span.0.min(value);
+            span.1 = span.1.max(value);
+        }
     }
 }
 

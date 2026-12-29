@@ -141,6 +141,10 @@ The default configuration is the historical behavior; every public field of `Opt
 | `adaptive_step_random_probability` | With `Mutation::AdaptiveStep`: probability of drawing a value anywhere in the range instead of taking a step | `0.25` |
 | `adaptive_step_min_success_rate` | With `Mutation::AdaptiveStep`: let the target success rate of the step widths fall from 1/5 to this value as the costs converge | `None` |
 | `learned_coordinates_probability` | For correlated variables: probability that a mutated child is instead made by crossover and mutation along the principal axes of the successful steps. Continuous variables only, at least 2 | `0.0` |
+| `saturation_reset` | After this many generations without a better best score, narrow the bounds of the continuous variables around the survivors, and restore them after as many generations | `None` |
+| `same_parents_tolerance` | How far apart two parents may be and still count as the same (mean difference relative to the variable ranges) | `5e-9` |
+| `offspring_mutation_selection` | Which children are mutated; `SameParents` takes the children of identical parents first and the rest at random | `ParentDiversity` |
+| `gene_mutation_selection` | Which variables are mutated; with `Mutation::AdaptiveStep`, `StepWidth` prefers the variables with wide learned step widths | `Mixed` |
 | `gene_count_bound` | Columnar-diversity upper bound for the mutated gene count: `Code` or `UncappedProportional` | `Code` |
 | `cost_diversity_metric` / `columnar_diversity_metric` | Diversity metric; opt-in `DiversityMetric::LogStd` (sample standard deviation of log-transformed costs) | `LogRelative` |
 | `adaptive_immigration_patience` (+ `_percentage`, `_diversity_threshold`) | Start adaptive immigration after this many stagnant generations | `None` (+ `20.0`, `0.25`) |
